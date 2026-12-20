@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Text Only Show</title>
+    <item>
+      <title>Show notes only</title>
+      <guid>text-1</guid>
+      <description>No audio attached</description>
+    </item>
+    <item>
+      <title>Cover art instead of audio</title>
+      <guid>image-1</guid>
+      <enclosure url="https://cdn.example.com/cover.jpg" length="5000" type="image/jpeg"/>
+    </item>
+    <item>
+      <title>Real episode</title>
+      <guid>audio-1</guid>
+      <enclosure url="https://cdn.example.com/real.mp3" length="9000" type="audio/mpeg"/>
+    </item>
+  </channel>
+</rss>

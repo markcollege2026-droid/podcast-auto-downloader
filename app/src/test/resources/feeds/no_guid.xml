@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>No GUID Show</title>
+    <item>
+      <title>Has link but no guid</title>
+      <link>https://example.com/episodes/a</link>
+      <pubDate>Thu, 10 Dec 2026 08:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/a.mp3" length="100" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Has neither guid nor link</title>
+      <enclosure url="https://cdn.example.com/b.mp3" length="200" type="audio/mpeg"/>
+    </item>
+  </channel>
+</rss>

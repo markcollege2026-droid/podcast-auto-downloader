@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+     xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+     xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Example Show</title>
+    <link>https://example.com/show</link>
+    <itunes:author>Example Host</itunes:author>
+    <item>
+      <title>Episode 3: Hello &amp; Welcome</title>
+      <guid isPermaLink="false">ep-003</guid>
+      <link>https://example.com/ep3</link>
+      <pubDate>Thu, 10 Dec 2026 08:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/ep3.mp3" length="12345678" type="audio/mpeg"/>
+      <itunes:duration>00:42:10</itunes:duration>
+      <description><![CDATA[<p>Third one</p>]]></description>
+    </item>
+    <item>
+      <title>Episode 2</title>
+      <guid>ep-002</guid>
+      <pubDate>Thu, 03 Dec 2026 08:00:00 +0000</pubDate>
+      <enclosure url="https://cdn.example.com/ep2.m4a?token=abc" length="8000000" type="audio/x-m4a"/>
+    </item>
+    <item>
+      <title>Episode 1</title>
+      <guid>ep-001</guid>
+      <pubDate>Thu, 26 Nov 2026 08:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/ep1.mp3" length="7000000" type="audio/mpeg"/>
+    </item>
+  </channel>
+</rss>
