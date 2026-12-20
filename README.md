@@ -130,6 +130,8 @@ Requires JDK 17 and the Android SDK (platform 34). The Gradle wrapper pins Gradl
   download completes. This is a copy, not a rename, because MediaStore cannot be resumed.
 - **Feed format**: RSS 2.0 (with the iTunes namespace) and RSS 1.0 (RDF) are supported. Atom is not.
 - **http feeds** are blocked by the cleartext policy, so such a feed will show a network error.
-- **Not run in this environment**: this repository was written in a sandbox without access to Google's
-  Maven repository, so the Gradle build was not executed locally. CI is the first full build. See the
-  Actions tab for the result.
+- **Verification**: the authoritative build is GitHub Actions. The unit tests and `assembleDebug` pass there,
+  and the APK signature is checked with `apksigner`. The sandbox used to write this project could not reach
+  Google's Maven repository, so Gradle could not be run locally.
+- **Untested paths**: the `latest-debug` release step runs only on `main`, and the on-device behaviour
+  (MediaStore writes, notifications, background timing) has not been exercised on a phone.
