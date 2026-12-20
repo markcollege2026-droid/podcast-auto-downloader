@@ -46,7 +46,7 @@ class EpisodeDownloader(private val http: OkHttpClient) {
 
             val resumed = response.code == 206 && existing > 0
             val start = if (resumed) existing else 0L
-            val body = response.body
+            val body = response.body ?: throw IOException("Empty response body")
             val total: Long? = if (resumed) {
                 contentRangeTotal(response.header("Content-Range"))
                     ?: body.contentLength().takeIf { it >= 0 }?.let { it + start }

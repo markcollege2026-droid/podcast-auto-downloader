@@ -3,6 +3,7 @@ package com.example.podcastfetcher.data.network
 import com.example.podcastfetcher.data.feed.RssParser
 import com.example.podcastfetcher.domain.model.FeedFetchResult
 import kotlinx.coroutines.Dispatchers
+import java.io.IOException
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -33,7 +34,8 @@ class FeedClient(private val http: OkHttpClient) {
                         retryable = response.code == 429 || response.code >= 500,
                     )
                     else -> {
-                        val feed = response.body.byteStream().use { RssParser.parse(it) }
+                        val body = response.body ?: throw IOException("Empty feed response")
+                        val feed = body.byteStream().use { RssParser.parse(it) }
                         FeedFetchResult.Fetched(
                             feed = feed,
                             etag = response.header("ETag"),
