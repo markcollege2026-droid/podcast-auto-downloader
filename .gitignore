@@ -1,0 +1,24 @@
+# Gradle
+.gradle/
+build/
+.kotlin/
+*.hprof
+
+# Android / IDE
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# Keystores: ignore everything except the committed fixed debug keystore
+*.jks
+*.keystore
+!app/debug.keystore
+
+# Local secrets
+.env
