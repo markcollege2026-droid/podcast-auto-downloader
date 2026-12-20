@@ -51,6 +51,19 @@ jobs:
           fi
           exit "$rc"
 
+      - name: TEMP diagnostics - post failing log as commit comment
+        if: failure()
+        run: |
+          set +o pipefail
+          {
+            echo "CI diagnostics for $GITHUB_SHA (temporary)"
+            echo '```'
+            tail -c 50000 gradle-unit.log 2>/dev/null || echo "no unit log"
+            tail -c 8000 gradle-build.log 2>/dev/null || true
+            echo '```'
+          } > diag.md
+          gh api --method POST "repos/$GH_REPO/commits/$GITHUB_SHA/comments" -F body=@diag.md --jq '.html_url' || true
+
       - name: Upload Gradle unit-test log
         if: always()
         uses: actions/upload-artifact@v7
