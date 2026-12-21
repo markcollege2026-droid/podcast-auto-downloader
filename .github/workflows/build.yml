@@ -252,6 +252,10 @@ jobs:
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::/dev/kvm is missing on this runner; the Android emulator cannot boot here"
+            exit 1
+          fi
           ls -l /dev/kvm
 
       - name: Run instrumentation tests
@@ -262,7 +266,19 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: ./gradlew :app:connectedDebugAndroidTest --stacktrace --console=plain
+          # tee keeps the output so the failure step below can turn compiler/test errors into
+          # annotations; pipefail preserves Gradle's exit status through the pipeline.
+          script: bash -c 'set -o pipefail; ./gradlew :app:connectedDebugAndroidTest --stacktrace --console=plain 2>&1 | tee instrumentation.log'
+
+      - name: Surface instrumentation errors as annotations
+        if: failure()
+        run: |
+          if [ -f instrumentation.log ]; then
+            grep -E "^e: |error:|FAILURE:|What went wrong|Tests on failed" -A 3 instrumentation.log \
+              | head -80 | sed 's/^/::error::/' || true
+          else
+            echo "::error::No instrumentation log was produced (the emulator step failed before Gradle ran)"
+          fi
 
       # Collected even when the job fails so a red run can be diagnosed without re-running it.
       - name: Upload instrumentation test report
