@@ -2,6 +2,7 @@ package com.example.podcastfetcher
 
 import com.example.podcastfetcher.data.api.FeedFetcher
 import com.example.podcastfetcher.data.api.FeedFetchResult
+import com.example.podcastfetcher.data.parser.RssParser
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -18,12 +19,15 @@ import java.util.concurrent.TimeUnit
 class FeedFetcherTest {
 
     private lateinit var server: MockWebServer
+    // android.util.Xml is a stub in plain JVM tests, so the fetcher gets the same real
+    // pull parser the Robolectric tests get from the framework.
     private val fetcher = FeedFetcher(
         OkHttpClient.Builder()
             .connectTimeout(2, TimeUnit.SECONDS)
             .readTimeout(2, TimeUnit.SECONDS)
             .followRedirects(true)
             .build(),
+        parser = RssParser(parserFactory = { TestSupport.kxmlParser() }),
     )
 
     @Before
