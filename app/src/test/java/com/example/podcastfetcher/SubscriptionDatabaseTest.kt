@@ -21,6 +21,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Area D — subscription and database integrity against a real (in-memory) Room database.
@@ -28,6 +31,8 @@ import org.junit.Test
  * Nothing is faked at the persistence layer: every test drives the production repository
  * through a MockWebServer feed and then inspects the actual rows Room committed.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class SubscriptionDatabaseTest {
 
     private lateinit var server: MockWebServer
