@@ -22,6 +22,11 @@ import org.junit.runner.RunWith
  * handling, or rendering — fails this test with the stack trace attached, which is exactly
  * the device failure being investigated.
  *
+ * Node lookups poll instead of throwing on the first miss: during navigation or an activity
+ * recreation the compose owners registry can be momentarily empty, and the framework's
+ * waitUntil condition rethrows that instead of retrying. Every wait ends with a final direct
+ * attempt so a genuinely broken journey still fails with its own error, not a masked timeout.
+ *
  * The search itself uses the real network directories; any honest terminal state is accepted,
  * so the test does not depend on their availability.
  */
@@ -31,19 +36,44 @@ class SearchButtonJourneyTest {
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
 
+    /** Polls [condition] until it holds; a final unsuppressed run surfaces the real failure. */
+    private fun eventually(timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                if (condition()) return
+            } catch (_: Throwable) {
+                // Transient empty hierarchy (navigation/recreation): keep polling.
+            }
+            Thread.sleep(100)
+        }
+        condition() // final run: throws the underlying error if the journey is really broken
+    }
+
     @Test
     fun searchPodcastsButtonOpensSearchAndAQueryReachesATerminalState() {
-        compose.onNodeWithContentDescription("Search podcasts").performClick()
+        eventually(15_000) {
+            compose.onNodeWithContentDescription("Search podcasts").performClick()
+            true
+        }
 
-        compose.onNodeWithText("Find a podcast").assertIsDisplayed()
-        compose.onNodeWithText("Podcast name").assertIsDisplayed()
+        eventually(15_000) {
+            compose.onNodeWithText("Find a podcast").assertIsDisplayed()
+            true
+        }
+        eventually(15_000) {
+            compose.onNodeWithText("Podcast name").assertIsDisplayed()
+            true
+        }
 
-        compose.onNode(hasSetTextAction()).performTextInput("news")
+        eventually(15_000) {
+            compose.onNode(hasSetTextAction()).performTextInput("news")
+            true
+        }
 
-        // callTimeout in the search engine is 60 s, so allow slightly more before declaring
-        // the screen stuck. The loading indicator clearing into one of these states is the
-        // "no hang" half of the contract.
-        compose.waitUntil(90_000) {
+        // Real network to Apple + fyyd: accept any honest terminal state, but nothing may
+        // crash and the loading indicator must clear (callTimeout is 60 s, so allow more).
+        eventually(90_000) {
             compose.onAllNodesWithText("Search failed", substring = true).fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodesWithText("No podcasts found").fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty()

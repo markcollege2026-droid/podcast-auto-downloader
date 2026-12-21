@@ -61,6 +61,20 @@ class SubscribeFailureVisibilityTest {
         db.close()
     }
 
+    /** Polls [condition] until it holds; a final unsuppressed run surfaces the real failure. */
+    private fun eventually(timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                if (condition()) return
+            } catch (_: Throwable) {
+                // Transient empty hierarchy (navigation/recreation): keep polling.
+            }
+            Thread.sleep(100)
+        }
+        condition() // final run: throws the underlying error if the screen is really broken
+    }
+
     /** One deterministic directory hit, so the detail sheet can be opened without network. */
     private class FakeDirectory : PodcastSearchSource {
         override val name = "Fake"
@@ -100,19 +114,22 @@ class SubscribeFailureVisibilityTest {
         )
         compose.setContent { SearchScreen(viewModel = viewModel, onBack = {}) }
 
-        compose.onNode(hasSetTextAction()).performTextInput("fake")
-        compose.waitUntil(10_000) {
+        eventually(15_000) {
+            compose.onNode(hasSetTextAction()).performTextInput("fake")
+            true
+        }
+        eventually(15_000) {
             compose.onAllNodesWithText("Fake Show").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Fake Show").performClick()
         compose.waitForIdle() // let the sheet finish animating before tapping through it
 
-        compose.waitUntil(10_000) {
+        eventually(15_000) {
             compose.onAllNodesWithText("Subscribe").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Subscribe").performClick()
 
-        compose.waitUntil(10_000) {
+        eventually(15_000) {
             compose.onAllNodesWithText("Could not subscribe", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
