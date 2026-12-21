@@ -8,7 +8,9 @@ import com.example.podcastfetcher.core.EpisodeStorage
 import com.example.podcastfetcher.core.NewEpisodeNotifier
 import com.example.podcastfetcher.core.Notifications
 import com.example.podcastfetcher.data.api.FeedFetcher
+import com.example.podcastfetcher.data.api.FyydApi
 import com.example.podcastfetcher.data.api.ITunesApi
+import com.example.podcastfetcher.data.api.PodcastSearchEngine
 import com.example.podcastfetcher.data.db.AppDatabase
 import com.example.podcastfetcher.data.repo.EpisodeRepository
 import com.example.podcastfetcher.data.repo.PodcastRepository
@@ -38,6 +40,16 @@ class AppContainer(private val context: Context) {
     val feedFetcher: FeedFetcher by lazy { FeedFetcher(httpClient) }
 
     val iTunesApi: ITunesApi by lazy { ITunesApi(httpClient) }
+
+    val fyydApi: FyydApi by lazy { FyydApi(httpClient) }
+
+    /**
+     * Search runs against Apple's directory and the open fyyd directory (as Tempo does);
+     * see [PodcastSearchEngine] for the merge rules.
+     */
+    val searchEngine: PodcastSearchEngine by lazy {
+        PodcastSearchEngine.of(iTunes = iTunesApi, fyyd = fyydApi)
+    }
 
     val downloader: EpisodeDownloader by lazy { EpisodeDownloader() }
 

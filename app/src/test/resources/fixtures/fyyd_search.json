@@ -1,0 +1,51 @@
+{
+  "status": "success",
+  "count": 6,
+  "data": [
+    {
+      "id": 4242,
+      "title": "The Open Feed Show",
+      "author": "Open Media",
+      "description": "A show that only exists outside Apple's catalogue.",
+      "xmlURL": "https://open.example.com/feed.xml",
+      "smallImageURL": "https://open.example.com/small.jpg",
+      "thumbImageURL": "https://open.example.com/thumb.jpg",
+      "imgURL": "https://open.example.com/large.jpg",
+      "language": "en"
+    },
+    {
+      "id": 4243,
+      "title": "Thumb Only Show",
+      "author": "Someone",
+      "xmlURL": "https://thumb.example.com/feed.xml",
+      "smallImageURL": "",
+      "thumbImageURL": "https://thumb.example.com/thumb.jpg",
+      "imgURL": "https://thumb.example.com/large.jpg"
+    },
+    {
+      "id": 4244,
+      "title": "No Feed Show",
+      "author": "Nobody",
+      "xmlURL": "",
+      "imgURL": "https://nofeed.example.com/large.jpg"
+    },
+    {
+      "id": 4245,
+      "title": "Ftp Feed Show",
+      "author": "Legacy",
+      "xmlURL": "ftp://legacy.example.com/feed.xml"
+    },
+    {
+      "id": 4246,
+      "title": "   ",
+      "author": "Nameless",
+      "xmlURL": "https://nameless.example.com/feed.xml"
+    },
+    {
+      "id": 4242,
+      "title": "The Open Feed Show",
+      "author": "Open Media",
+      "xmlURL": "https://open.example.com/feed.xml"
+    }
+  ]
+}

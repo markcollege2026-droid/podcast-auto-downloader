@@ -155,7 +155,7 @@ fun SearchScreen(
                     MessageState(
                         icon = painterResource(R.drawable.ic_search_off),
                         title = "No podcasts found",
-                        body = "Try a different spelling or a shorter query. Only shows results that have an RSS feed.",
+                        body = "Searched Apple's directory and fyyd. Try a different spelling or a shorter query. Only shows results that have an RSS feed.",
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -163,7 +163,7 @@ fun SearchScreen(
                     MessageState(
                         icon = painterResource(R.drawable.ic_search),
                         title = "Search by name",
-                        body = "Type a podcast name. The app checks Apple's podcast directory and stores the feed URL automatically.",
+                        body = "Type a podcast name. The app searches Apple's directory and the open fyyd directory, then stores the feed URL for you.",
                         modifier = Modifier.weight(1f),
                     )
                 }

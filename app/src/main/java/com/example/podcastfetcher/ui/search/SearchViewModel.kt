@@ -66,8 +66,15 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun runSearch(query: String) {
         _state.update { it.copy(isLoading = true, error = null) }
         try {
-            val results = container.iTunesApi.search(query)
-            _state.update { it.copy(isLoading = false, results = results, hasSearched = true, error = null) }
+            val outcome = container.searchEngine.search(query)
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    results = outcome.results,
+                    hasSearched = true,
+                    error = null,
+                )
+            }
         } catch (e: SearchException) {
             _state.update { it.copy(isLoading = false, results = emptyList(), error = e.message, hasSearched = true) }
         } catch (e: Exception) {
