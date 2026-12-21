@@ -65,7 +65,12 @@ class EpisodeDownloaderTest {
         url: String = server.url("/audio.mp3").toString(),
         file: File = tempFile(),
         expectedBytes: Long? = payload.size.toLong(),
-    ) = downloader.download(url, file, expectedBytes) { done, total -> progress += done to total }
+    ) = downloader.download(
+        url,
+        file,
+        expectedBytes,
+        onProgress = { done, total -> progress += done to total },
+    )
 
     private fun expectDownloadFailure(block: () -> Unit): DownloadException {
         try {
@@ -263,7 +268,12 @@ class EpisodeDownloaderTest {
 
         val worker = Thread {
             try {
-                canceller.download(server.url("/audio.mp3").toString(), file, payload.size.toLong()) { _, _ -> }
+                canceller.download(
+                    server.url("/audio.mp3").toString(),
+                    file,
+                    payload.size.toLong(),
+                    onProgress = { _, _ -> },
+                )
             } catch (t: Throwable) {
                 failure[0] = t
             }
