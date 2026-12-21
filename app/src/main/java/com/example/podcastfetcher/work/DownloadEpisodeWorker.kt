@@ -23,6 +23,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,41 +89,56 @@ class DownloadEpisodeWorker(
         // The download itself is blocking I/O; progress updates are suspend calls, so they are
         // funnelled through a flow and handled by a collecting coroutine on this worker.
         val progress = MutableSharedFlow<Pair<Long, Long>>(extraBufferCapacity = 128)
-        val transfer = coroutineScope {
-            val collector = launch {
-                progress.collect { (downloaded, total) ->
-                    updateProgress(episodeId, episode.title, downloaded, total)
+        val transfer: Throwable? = try {
+            coroutineScope {
+                val collector = launch {
+                    progress.collect { (downloaded, total) ->
+                        updateProgress(episodeId, episode.title, downloaded, total)
+                    }
                 }
-            }
-            val outcome = withContext(Dispatchers.IO) {
-                try {
-                    container.downloader.download(
-                        url = audioUrl,
-                        tempFile = tempFile,
-                        expectedBytes = episode.sizeBytes,
-                        onProgress = { downloaded, total ->
-                            progress.tryEmit(downloaded to total)
-                        },
-                    )
-                    null
-                } catch (e: Exception) {
-                    e
+                val outcome = withContext(Dispatchers.IO) {
+                    try {
+                        container.downloader.download(
+                            url = audioUrl,
+                            tempFile = tempFile,
+                            expectedBytes = episode.sizeBytes,
+                            onProgress = { downloaded, total ->
+                                progress.tryEmit(downloaded to total)
+                            },
+                            // Blocking socket reads ignore thread interruption, so the
+                            // downloader polls the job instead: pressing Cancel stops the
+                            // transfer instead of letting it run to the end.
+                            isCancelled = { !isActive },
+                        )
+                        null
+                    } catch (e: Exception) {
+                        e
+                    }
                 }
+                collector.cancel()
+                outcome
             }
-            collector.cancel()
-            outcome
+        } catch (e: CancellationException) {
+            // The user pressed Cancel (or WorkManager stopped the job): keep the partial file
+            // for a future resume and put the episode back in the Inbox so it can be retried.
+            // The coroutine is already cancelled, so the DB write must be NonCancellable.
+            withContext(NonCancellable) {
+                container.episodeRepository.resetToNew(episodeId)
+            }
+            throw e
+        }
+
+        // If cancellation was observed without an exception escaping (the blocking transfer can
+        // finish normally while the job is already cancelled), treat it as a cancel too — never
+        // as a failure, and never leave the row stuck in DOWNLOADING.
+        if (!currentCoroutineContext().isActive) {
+            withContext(NonCancellable) {
+                container.episodeRepository.resetToNew(episodeId)
+            }
+            throw CancellationException("Download cancelled")
         }
 
         if (transfer != null) {
-            if (transfer is CancellationException) {
-                // User pressed Cancel: keep the partial file for a future resume and put the
-                // episode back in the Inbox so it can be retried. The coroutine is already
-                // cancelled at this point, so the DB write must run in a NonCancellable context.
-                withContext(NonCancellable) {
-                    container.episodeRepository.resetToNew(episodeId)
-                }
-                throw transfer
-            }
             val message = (transfer as? DownloadException)?.message
                 ?: transfer.message
                 ?: "Download failed"
@@ -273,7 +290,8 @@ class DownloadEpisodeWorker(
         const val KEY_ERROR = "error"
         private const val FOREGROUND_SERVICE_TYPE = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
 
-        private fun workName(episodeId: Long) = "download_episode_$episodeId"
+        /** Unique work name for one episode's download; also used by startup recovery. */
+        fun workName(episodeId: Long) = "download_episode_$episodeId"
 
         /**
          * Enqueues (or keeps) the unique download work for an episode.

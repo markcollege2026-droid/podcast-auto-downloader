@@ -4,11 +4,16 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.room.withTransaction
+import com.example.podcastfetcher.core.EpisodeStorage
 import com.example.podcastfetcher.data.api.FeedFetcher
 import com.example.podcastfetcher.data.db.AppDatabase
+import com.example.podcastfetcher.data.db.EpisodeEntity
+import com.example.podcastfetcher.data.db.PodcastEntity
 import com.example.podcastfetcher.data.model.EpisodeStatus
+import com.example.podcastfetcher.data.repo.EpisodeRepository
 import com.example.podcastfetcher.data.repo.PodcastRepository
 import com.example.podcastfetcher.data.repo.SubscribeResult
+import java.io.File
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -18,6 +23,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -79,6 +85,37 @@ class SubscriptionDatabaseTest {
         setResponseCode(200)
         setHeader("Content-Type", "application/rss+xml")
         setBody(xml)
+    }
+
+    private fun episodeRepository(storage: EpisodeStorage = EpisodeStorage(ApplicationProvider.getApplicationContext())) =
+        EpisodeRepository(db.episodeDao(), db.podcastDao(), storage)
+
+    /** Inserts one podcast with one episode in [status]; returns the episode id. */
+    private suspend fun insertEpisode(status: EpisodeStatus, guid: String = "guid-1"): Long {
+        val podcastId = db.podcastDao().insert(
+            PodcastEntity(
+                title = "Show",
+                author = null,
+                artworkUrl = null,
+                feedUrl = "https://example.com/$guid.xml",
+                subscribedAt = 1L,
+            ),
+        )
+        return db.episodeDao().insert(
+            EpisodeEntity(
+                podcastId = podcastId,
+                guid = guid,
+                title = "Episode",
+                description = null,
+                pubDate = null,
+                audioUrl = null,
+                mimeType = null,
+                sizeBytes = null,
+                durationSec = null,
+                status = status,
+                discoveredAt = 1L,
+            ),
+        )
     }
 
     // ------------------------------------------------------------------
@@ -358,5 +395,55 @@ class SubscriptionDatabaseTest {
             "NEW",
             com.example.podcastfetcher.data.db.Converters().fromStatus(EpisodeStatus.NEW),
         )
+    }
+
+    // ------------------------------------------------------------------
+    // Interrupted downloads: partial files and startup recovery
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `startup cleanup keeps the partial file of an unfinished download`() = runTest {
+        val storage = EpisodeStorage(ApplicationProvider.getApplicationContext())
+        val episodeId = insertEpisode(EpisodeStatus.NEW)
+        val episode = db.episodeDao().getById(episodeId)!!
+        val partial = storage.tempFileFor(storage.targetFile(episode, "Show"))
+        partial.parentFile?.mkdirs()
+        partial.writeBytes(byteArrayOf(1, 2, 3))
+
+        episodeRepository(storage).cleanupOrphans()
+
+        assertTrue(
+            "the resume file must survive the startup cleanup, otherwise a restart loses the download",
+            partial.exists(),
+        )
+        assertEquals(3L, partial.length())
+    }
+
+    @Test
+    fun `startup cleanup removes files whose episode no longer exists`() = runTest {
+        val storage = EpisodeStorage(ApplicationProvider.getApplicationContext())
+        val stray = File(storage.rootDir(), "leftover.mp3").apply { writeBytes(byteArrayOf(9)) }
+
+        episodeRepository(storage).cleanupOrphans()
+
+        assertFalse("a file with no episode row is garbage", stray.exists())
+    }
+
+    @Test
+    fun `episodes whose download work is gone return to the inbox`() = runTest {
+        val episodeId = insertEpisode(EpisodeStatus.DOWNLOADING)
+
+        episodeRepository().recoverInterruptedDownloads { false }
+
+        assertEquals(EpisodeStatus.NEW, db.episodeDao().getById(episodeId)!!.status)
+    }
+
+    @Test
+    fun `episodes whose download work is still alive keep downloading`() = runTest {
+        val episodeId = insertEpisode(EpisodeStatus.DOWNLOADING)
+
+        episodeRepository().recoverInterruptedDownloads { true }
+
+        assertEquals(EpisodeStatus.DOWNLOADING, db.episodeDao().getById(episodeId)!!.status)
     }
 }

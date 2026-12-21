@@ -179,6 +179,9 @@ interface EpisodeDao {
     @Query("SELECT localPath FROM episodes WHERE localPath IS NOT NULL")
     suspend fun getAllLocalPaths(): List<String>
 
+    @Query("SELECT * FROM episodes")
+    suspend fun getAll(): List<EpisodeEntity>
+
     @Transaction
     @Query(
         "SELECT * FROM episodes WHERE status IN (:statuses) " +

@@ -32,8 +32,15 @@ object Notifications {
     const val SUMMARY_ID = 9000
     /** Base id for per-episode "new episode" notifications. */
     private const val NEW_EPISODE_ID_BASE = 10_000
-    /** Base id for per-episode download progress notifications. */
-    private const val DOWNLOAD_ID_BASE = 20_000
+    /**
+     * Base id for per-episode download progress notifications.
+     *
+     * Starts at 200_000 so the download range [200_000, 299_999] can never overlap the new
+     * episode range [10_000, 109_999]: with two 100_000-wide ranges starting 10_000 apart,
+     * episode N's new-episode notification used to replace episode (N-10_000)'s progress
+     * notification (and vice versa) once the database held ids 10_000 apart.
+     */
+    private const val DOWNLOAD_ID_BASE = 200_000
 
     private val artworkCache = ConcurrentHashMap<String, Bitmap?>()
 

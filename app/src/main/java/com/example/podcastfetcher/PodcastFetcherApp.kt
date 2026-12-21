@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.work.Configuration
 import com.example.podcastfetcher.core.Notifications
 import com.example.podcastfetcher.work.CheckScheduler
+import com.example.podcastfetcher.work.DownloadEpisodeWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +39,14 @@ class PodcastFetcherApp : Application(), Configuration.Provider {
                 val settings = container.settingsRepository.settings.first()
                 CheckScheduler.schedulePeriodic(applicationContext, settings)
                 container.episodeRepository.cleanupOrphans()
+                // An episode can be left DOWNLOADING when its work was cancelled and the
+                // process died before the reset ran; put such rows back in the Inbox.
+                container.episodeRepository.recoverInterruptedDownloads { episodeId ->
+                    container.workManager
+                        .getWorkInfosForUniqueWork(DownloadEpisodeWorker.workName(episodeId))
+                        .get()
+                        .any { !it.state.isFinished }
+                }
             }
         }
     }

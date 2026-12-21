@@ -31,6 +31,12 @@ class EpisodeDownloader(
         tempFile: File,
         expectedBytes: Long?,
         onProgress: (Long, Long) -> Unit,
+        /**
+         * Polled between reads and before every attempt. Blocking socket reads do not react
+         * to thread interruption, so the only way to actually stop a transfer is to stop
+         * asking for more bytes — the caller (the download worker) ties this to its job.
+         */
+        isCancelled: () -> Boolean = { false },
     ) {
         tempFile.parentFile?.mkdirs()
         var existing = if (tempFile.exists()) tempFile.length() else 0L
@@ -42,9 +48,13 @@ class EpisodeDownloader(
         var attempt = 0
         var lastError: String? = null
         while (attempt < MAX_ATTEMPTS) {
+            if (isCancelled()) {
+                lastError = CANCELLED
+                break
+            }
             attempt++
             try {
-                val (bytes, total) = streamOnce(url, tempFile, existing, onProgress)
+                val (bytes, total) = streamOnce(url, tempFile, existing, onProgress, isCancelled)
                 if (expectedBytes != null && expectedBytes > 0 && bytes != expectedBytes) {
                     // Server or feed disagreed on the size: fail with a clear reason.
                     throw DownloadException(
@@ -57,12 +67,15 @@ class EpisodeDownloader(
                 return
             } catch (e: DownloadException) {
                 lastError = e.message ?: "Download failed"
+                // A cancelled transfer must not be retried: it is not a network failure.
+                if (isCancelled()) break
                 // Only retry once if the partial file grew during this attempt (flaky network).
                 val nowLength = if (tempFile.exists()) tempFile.length() else 0L
                 existing = nowLength
                 if (attempt >= MAX_ATTEMPTS || nowLength == 0L) break
             } catch (e: IOException) {
                 lastError = e.message ?: "Network error"
+                if (isCancelled()) break
                 val nowLength = if (tempFile.exists()) tempFile.length() else 0L
                 existing = nowLength
                 if (attempt >= MAX_ATTEMPTS || nowLength == 0L) break
@@ -77,6 +90,7 @@ class EpisodeDownloader(
         tempFile: File,
         existing: Long,
         onProgress: (Long, Long) -> Unit,
+        isCancelled: () -> Boolean,
     ): Pair<Long, Long> {
         val builder = Request.Builder()
             .url(url)
@@ -132,6 +146,7 @@ class EpisodeDownloader(
                         val buffer = ByteArray(BUFFER_SIZE)
                         var lastReported = 0L
                         while (true) {
+                            if (isCancelled()) throw DownloadException(CANCELLED)
                             val read = input.read(buffer)
                             if (read < 0) break
                             output.write(buffer, 0, read)
@@ -154,6 +169,7 @@ class EpisodeDownloader(
 
     companion object {
         private const val MAX_ATTEMPTS = 3
+        const val CANCELLED = "Download cancelled"
         private const val BUFFER_SIZE = 64 * 1024
         private const val PROGRESS_STEP_BYTES = 256L * 1024
         private const val FeedFetcherUserAgent = "PodcastFetcher/1.0 (Android)"

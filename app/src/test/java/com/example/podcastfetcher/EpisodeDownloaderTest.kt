@@ -279,6 +279,47 @@ class EpisodeDownloaderTest {
     }
 
     @Test
+    fun `a cancellation signal stops the download before any request`() {
+        val file = tempFile()
+
+        val error = expectDownloadFailure {
+            downloader.download(
+                server.url("/audio.mp3").toString(),
+                file,
+                payload.size.toLong(),
+                { _, _ -> },
+                isCancelled = { true },
+            )
+        }
+
+        assertEquals(EpisodeDownloader.CANCELLED, error.message)
+        assertEquals("a cancelled download must not hit the network", 0, server.requestCount)
+        assertFalse("nothing may be created for a cancelled download", file.exists())
+    }
+
+    @Test
+    fun `a cancellation signal aborts an in-flight transfer`() {
+        // Headers arrive at once, the body only after two seconds: the transfer is in progress
+        // when the cancellation signal fires.
+        server.enqueue(ok(payload).setBodyDelay(2, TimeUnit.SECONDS))
+        val file = tempFile()
+
+        val error = expectDownloadFailure {
+            downloader.download(
+                server.url("/audio.mp3").toString(),
+                file,
+                payload.size.toLong(),
+                { _, _ -> },
+                isCancelled = { server.requestCount > 0 },
+            )
+        }
+
+        assertEquals(EpisodeDownloader.CANCELLED, error.message)
+        assertEquals(1, server.requestCount)
+        assertTrue("an aborted transfer must not leave readable data", file.length() == 0L)
+    }
+
+    @Test
     fun `progress never exceeds the total reported by the server`() {
         server.enqueue(ok(payload))
         download(file = tempFile())

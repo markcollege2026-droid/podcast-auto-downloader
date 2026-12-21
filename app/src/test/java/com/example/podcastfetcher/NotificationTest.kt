@@ -81,8 +81,28 @@ class NotificationTest {
         val episodeId = 1_000_000_000L
         assertTrue(Notifications.newEpisodeId(episodeId) >= 10_000)
         assertTrue(Notifications.newEpisodeId(episodeId) < 110_000)
-        assertTrue(Notifications.downloadId(episodeId) >= 20_000)
-        assertTrue(Notifications.downloadId(episodeId) < 120_000)
+        assertTrue(Notifications.downloadId(episodeId) >= 200_000)
+        assertTrue(Notifications.downloadId(episodeId) < 300_000)
+    }
+
+    @Test
+    fun `new-episode and download notification ids can never collide`() {
+        // Regression: both ids used to be 100_000-wide ranges only 10_000 apart, so episode
+        // N's new-episode notification replaced episode (N-10_000)'s download notification.
+        val episodeIds = listOf(1L, 9_999L, 10_000L, 10_001L, 99_999L, 100_000L, 123_456L, 987_654L)
+        for (episode in episodeIds) {
+            for (other in episodeIds) {
+                assertNotEquals(
+                    "new-episode of $episode must not replace the download of $other",
+                    Notifications.newEpisodeId(episode),
+                    Notifications.downloadId(other),
+                )
+            }
+            assertTrue(Notifications.newEpisodeId(episode) in 10_000..109_999)
+            assertTrue(Notifications.downloadId(episode) in 200_000..299_999)
+        }
+        assertNotEquals("the summary keeps its own id", Notifications.SUMMARY_ID, Notifications.newEpisodeId(1L))
+        assertNotEquals("the summary keeps its own id", Notifications.SUMMARY_ID, Notifications.downloadId(1L))
     }
 
     @Test

@@ -140,9 +140,44 @@ class EpisodeRepository(
 
     suspend fun storageBytes(): Long = withContext(Dispatchers.IO) { storage.totalBytes() }
 
-    /** Removes files in the episode directory that no database row points at. */
+    /**
+     * Removes files in the episode directory that no database row points at.
+     *
+     * Every existing episode contributes both its final file (when it has one) and its
+     * `.part` file — an unfinished transfer must survive this cleanup, otherwise the next
+     * app start would delete the very file the downloader resumes from (and could race an
+     * actively running transfer). Only files whose episode no longer exists are garbage.
+     */
     suspend fun cleanupOrphans() {
-        withContext(Dispatchers.IO) { storage.deleteOrphans(episodeDao.getAllLocalPaths().toSet()) }
+        withContext(Dispatchers.IO) {
+            val titles = podcastDao.getAll().associateBy({ it.id }, { it.title })
+            val referenced = buildSet {
+                for (path in episodeDao.getAllLocalPaths()) {
+                    add(path)
+                    add(storage.tempFileFor(java.io.File(path)).absolutePath)
+                }
+                for (episode in episodeDao.getAll()) {
+                    val target = storage.targetFile(episode, titles[episode.podcastId])
+                    add(target.absolutePath)
+                    add(storage.tempFileFor(target).absolutePath)
+                }
+            }
+            storage.deleteOrphans(referenced)
+        }
+    }
+
+    /**
+     * Puts episodes stuck in DOWNLOADING back into the Inbox when their download work is no
+     * longer queued or running (the user cancelled and the process died before the reset, the
+     * work was cancelled on a previous run, …). Episodes whose work is still alive are left
+     * alone: WorkManager will deliver the result.
+     *
+     * @param workActive returns true while the episode's unique download work is not finished.
+     */
+    suspend fun recoverInterruptedDownloads(workActive: suspend (Long) -> Boolean) {
+        for (episode in episodeDao.getByStatus(EpisodeStatus.DOWNLOADING)) {
+            if (!workActive(episode.id)) resetToNew(episode.id)
+        }
     }
 
     suspend fun podcastFor(podcastId: Long) = podcastDao.getById(podcastId)
