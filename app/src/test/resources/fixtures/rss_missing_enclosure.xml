@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Sometimes Silent Show</title>
+    <item>
+      <title>Episode with audio</title>
+      <guid>silent-1</guid>
+      <pubDate>Wed, 03 Jan 2024 09:00:00 +0000</pubDate>
+      <enclosure url="https://cdn.example.com/audio/silent1.mp3" length="5000" type="audio/mpeg" />
+    </item>
+    <item>
+      <title>Episode with no audio at all</title>
+      <guid>silent-2</guid>
+      <pubDate>Thu, 04 Jan 2024 09:00:00 +0000</pubDate>
+      <description>Text only, no enclosure.</description>
+    </item>
+  </channel>
+</rss>

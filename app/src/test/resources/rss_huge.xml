@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+  xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+  xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Huge Podcast</title>
+    <link>https://huge.example.com</link>
+    <description>A feed with a very large episode description.</description>
+    <itunes:image href="https://huge.example.com/art.jpg"/>
+    <item>
+      <title>First Episode</title>
+      <guid isPermaLink="false">huge-0</guid>
+      <pubDate>Sat, 06 Jan 2024 09:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/first.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Second Episode</title>
+      <guid isPermaLink="false">huge-1</guid>
+      <pubDate>Sat, 06 Jan 2024 10:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/second.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Third Episode</title>
+      <guid isPermaLink="false">huge-2</guid>
+      <pubDate>Sat, 06 Jan 2024 11:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/third.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Fourth Episode</title>
+      <guid isPermaLink="false">huge-3</guid>
+      <pubDate>Sat, 06 Jan 2024 12:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/fourth.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Fifth Episode</title>
+      <guid isPermaLink="false">huge-4</guid>
+      <pubDate>Sat, 06 Jan 2024 13:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/fifth.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Sixth Episode</title>
+      <guid isPermaLink="false">huge-5</guid>
+      <pubDate>Sat, 06 Jan 2024 14:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/sixth.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Seventh Episode</title>
+      <guid isPermaLink="false">huge-6</guid>
+      <pubDate>Sat, 06 Jan 2024 15:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/seventh.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Eighth Episode</title>
+      <guid isPermaLink="false">huge-7</guid>
+      <pubDate>Sat, 06 Jan 2024 16:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/eighth.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Ninth Episode</title>
+      <guid isPermaLink="false">huge-8</guid>
+      <pubDate>Sat, 06 Jan 2024 17:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/ninth.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Tenth Episode</title>
+      <guid isPermaLink="false">huge-9</guid>
+      <pubDate>Sat, 06 Jan 2024 18:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/tenth.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Eleventh Episode</title>
+      <guid isPermaLink="false">huge-10</guid>
+      <pubDate>Sun, 07 Jan 2024 09:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/eleventh.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Twelfth Episode</title>
+      <guid isPermaLink="false">huge-11</guid>
+      <pubDate>Sun, 07 Jan 2024 10:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/twelfth.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Longest Episode With Extended Show Notes</title>
+      <guid isPermaLink="false">huge-long</guid>
+      <pubDate>Sun, 07 Jan 2024 11:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/huge/long.mp3" length="99999999" type="audio/mpeg"/>
+      <description>This episode continues the extended conversation with multiple guests covering detailed technical analysis, historical context, practical recommendations and listener questions submitted throughout the week. The discussion spans several chapters of follow-up material, including a review of previously covered topics, corrections from earlier episodes, and a preview of upcoming segments that listeners have requested over the past month. Every section is annotated with timestamps so that returning listeners can jump directly to the parts that matter most to them, while new listeners receive a complete summary of the arc covered so far. Additional follow-up notes, corrections, and listener mail are included below for reference. Chapter one covers the opening remarks and guest introductions. Chapter two reviews the main topic in depth. Chapter three answers listener questions. Chapter four outlines upcoming episodes and scheduling notes.  Additional follow-up notes, corrections, and listener mail are included below for reference. Chapter one covers the opening remarks and guest introductions. Chapter two reviews the main topic in depth. Chapter three answers listener questions. Chapter four outlines upcoming episodes and scheduling notes.  Additional follow-up notes, corrections, and listener mail are included below for reference. Chapter one covers the opening remarks and guest introductions. Chapter two reviews the main topic in depth. Chapter three answers listener questions. Chapter four outlines upcoming episodes and scheduling notes.  Additional follow-up notes, corrections, and listener mail are included below for reference. Chapter one covers the opening remarks and guest introductions. Chapter two reviews the main topic in depth. Chapter three answers listener questions. Chapter four outlines upcoming episodes and scheduling notes.  Additional follow-up notes, corrections, and listener mail are included below for reference. Chapter one covers the opening remarks and guest introductions. Chapter two reviews the main topic in depth. Chapter three answers listener questions. Chapter four outlines upcoming episodes and scheduling notes.  Additional follow-up notes, corrections, and listener mail are included below for reference. Chapter one covers the opening remarks and guest introductions. Chapter two reviews the main topic in depth. Chapter three answers listener questions. Chapter four outlines upcoming episodes and scheduling notes.  Additional follow-up notes, corrections, and listener mail are included below for reference. Chapter one covers the opening remarks and guest introductions. Chapter two reviews the main topic in depth. Chapter three answers listener questions. Chapter four outlines upcoming episodes and scheduling notes.  Additional follow-up notes, corrections, and listener mail are included below for reference. Chapter one covers the opening remarks and guest introductions. Chapter two reviews the main topic in depth. Chapter three answers listener questions. Chapter four outlines upcoming episodes and scheduling notes.  Additional follow-up notes, corrections, and listener mail are included below for reference. Chapter one covers the opening remarks and guest introductions. Chapter two reviews the main topic in depth. Chapter three answers listener questions. Chapter four outlines upcoming episodes and scheduling notes.  Additional follow-up notes, corrections, and listener mail are included below for reference. Chapter one covers the opening remarks and guest introductions. Chapter two reviews the main topic in depth. Chapter three answers listener questions. Chapter four outlines upcoming episodes and scheduling notes.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session.  Chapter five contains a transcript excerpt of the closing remarks and a full list of cited sources along with timestamps for every segment referenced during the recording session. </description>
+    </item>
+  </channel>
+</rss>

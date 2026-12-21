@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>An Atom Podcast</title>
+  <link href="https://atom.example.com/" rel="alternate" />
+  <logo>https://atom.example.com/logo.png</logo>
+  <author><name>Atom Author</name></author>
+  <entry>
+    <id>atom-ep-1</id>
+    <title>Atom Episode One</title>
+    <updated>2024-02-01T10:00:00Z</updated>
+    <summary>An episode delivered as Atom.</summary>
+    <link rel="enclosure" href="https://cdn.example.com/audio/atom1.mp3" type="audio/mpeg" />
+  </entry>
+</feed>

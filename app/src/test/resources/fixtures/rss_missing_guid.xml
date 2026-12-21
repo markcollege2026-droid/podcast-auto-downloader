@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>No GUID Show</title>
+    <item>
+      <title>Episode without a guid</title>
+      <pubDate>Tue, 02 Jan 2024 12:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/audio/noguid.mp3" length="1000" type="audio/mpeg" />
+    </item>
+    <item>
+      <title>Another one, same enclosure</title>
+      <pubDate>Tue, 02 Jan 2024 13:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/audio/noguid.mp3" length="1000" type="audio/mpeg" />
+    </item>
+  </channel>
+</rss>

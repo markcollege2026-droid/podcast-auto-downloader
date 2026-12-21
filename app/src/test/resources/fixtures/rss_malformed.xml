@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Broken Show</title>
+    <item>
+      <title>Episode before the breakage</title>
+      <guid>broken-1</guid>
+      <pubDate>Fri, 05 Jan 2024 09:00:00 +0000</pubDate>
+      <enclosure url="https://cdn.example.com/audio/broken1.mp3" type="audio/mpeg" />
+    </item>
+    <item>
+      <title>This tag is never closed
+      <guid>broken-2</guid>
