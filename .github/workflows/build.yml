@@ -93,14 +93,29 @@ jobs:
           set -o pipefail
           ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace --console=plain 2>&1 | tee build.log
 
-      # Emits the first compiler/test errors as annotations, which are readable from the API even
-      # when the full job log is not.
+      # Emits compiler errors and every failing test as annotations, which are readable from the
+      # API even when the full job log is not.
       - name: Surface build errors as annotations
         if: failure()
         run: |
           if [ -f build.log ]; then
             grep -E "^e: |error:|FAILURE:|What went wrong" -A 2 build.log | head -80 | sed 's/^/::error::/' || true
           fi
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          for path in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
+              root = ET.parse(path).getroot()
+              cls = (root.get("name") or "").split(".")[-1]
+              for case in root.iter("testcase"):
+                  for kind in ("failure", "error"):
+                      node = case.find(kind)
+                      if node is None:
+                          continue
+                      msg = (node.get("message") or "").strip().replace("\n", " ")[:400]
+                      body = (node.text or "").strip().replace("\n", " ")[:400]
+                      print(f"::error title={cls}.{case.get('name')}::{msg} {body}")
+          PY
 
       - name: Verify APK
         id: verify
