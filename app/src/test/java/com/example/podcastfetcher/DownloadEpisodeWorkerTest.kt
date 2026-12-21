@@ -8,6 +8,7 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import androidx.work.workDataOf
+import androidx.test.core.app.ApplicationProvider
 import com.example.podcastfetcher.data.db.EpisodeEntity
 import com.example.podcastfetcher.data.db.PodcastEntity
 import com.example.podcastfetcher.data.model.EpisodeStatus
@@ -50,7 +51,7 @@ class DownloadEpisodeWorkerTest {
 
     private lateinit var server: MockWebServer
     private lateinit var workManager: WorkManager
-    private val container get() = (org.robolectric.RuntimeEnvironment.getApplication() as PodcastFetcherApp).container
+    private val container get() = ApplicationProvider.getApplicationContext<PodcastFetcherApp>().container
     private var guidCounter = 0
 
     @Before
@@ -58,7 +59,7 @@ class DownloadEpisodeWorkerTest {
         // Creates the application (and its startup coroutine: periodic check, orphan cleanup,
         // recovery) before any of this test's files exist. The grace period lets that one-shot
         // coroutine finish so it cannot delete or reset anything this test then relies on.
-        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val app = ApplicationProvider.getApplicationContext<PodcastFetcherApp>()
         WorkManagerTestInitHelper.initializeTestWorkManager(
             app,
             Configuration.Builder()
@@ -179,7 +180,9 @@ class DownloadEpisodeWorkerTest {
         val partFile = container.storage.tempFileFor(finalFile)
 
         val worker = enqueueAsync(episodeId)
-        server.takeRequest() // the transfer has started, so the row is DOWNLOADING by now
+        val firstRequest = server.takeRequest(30, TimeUnit.SECONDS)
+            ?: throw AssertionError("the worker never issued its download request")
+        assertEquals("the first attempt must not ask for a resume", null, firstRequest.getHeader("Range"))
         val partialLength = awaitFileBytes(partFile)
 
         // The production cancel path (notification action, inbox button, …).
