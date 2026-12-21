@@ -1,0 +1,84 @@
+name: CI report
+
+# Temporary helper: re-reads the artifacts of a finished Android CI run inside Actions
+# (artifact blobs are only reachable from a runner) and surfaces the verified numbers as
+# check-run annotations, which are readable through the REST API.
+
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ci-report-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: Report build facts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Download artifacts of the Android CI run
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 50717164041
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: art
+
+      - name: Inspect artifacts
+        run: |
+          set -uo pipefail
+          echo "--- files ---"
+          find art -type f | sort
+
+          APK=$(find art -name '*.apk' | head -1)
+          if [ -z "$APK" ]; then
+            echo "::notice title=No APK::artifact tree did not contain an apk"
+            exit 0
+          fi
+          SIZE=$(stat -c %s "$APK")
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "::notice title=APK path::$APK"
+          echo "::notice title=APK size bytes::$SIZE"
+          echo "::notice title=APK SHA-256::$SHA"
+
+          FINDER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | tail -1)
+          if [ -n "$FINDER" ]; then
+            CERT=$("$FINDER" verify --print-certs "$APK" 2>&1 | tr '\n' '|')
+            echo "::notice title=apksigner verify::$CERT"
+          else
+            echo "::notice title=apksigner::not found on runner image"
+          fi
+
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | tail -1)
+          if [ -n "$AAPT" ]; then
+            BADGE=$("$AAPT" dump badging "$APK" 2>&1 | head -1)
+            echo "::notice title=aapt2 badging::$BADGE"
+          fi
+
+      - name: Test totals from the HTML report
+        run: |
+          python3 - <<'PY'
+          import glob, os, re
+
+          paths = glob.glob('art/unit-test-report/index.html')
+          if not paths:
+              print('::notice title=Test report::index.html not found in the artifact')
+              raise SystemExit(0)
+
+          html = open(paths[0], encoding='utf-8', errors='replace').read()
+          counters = re.findall(r'class="counter">([^<]+)<', html)
+          print('::notice title=Test report counters::' + ','.join(counters[:8]))
+
+          # One table row per test class: <td class="success">N</td> repeated for tests/failures/...
+          numbers = re.findall(r'<td class="(?:success|failures|info)">(\d+)</td>', html)
+          print('::notice title=Table numbers::' + ','.join(numbers[:40]))
+
+          classes = re.findall(r'<td class="(?:success|failures|info)"><a href="classes/([^"]+)\.html">', html)
+          print('::notice title=Test classes::' + ','.join(classes))
+          PY
