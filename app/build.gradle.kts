@@ -133,4 +133,8 @@ dependencies {
     // MockWebServer, so on-device tests feed the app a deterministic local RSS server.
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.okhttp.mockwebserver)
+    // Compose UI tests: the Search Podcasts button journey and the sheet error-visibility
+    // regression run on the emulator, where real recomposition and navigation happen.
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
 }

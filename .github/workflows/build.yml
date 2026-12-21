@@ -223,9 +223,15 @@ jobs:
           retention-days: 14
 
   instrumentation:
-    name: Instrumentation tests on emulator
+    name: Instrumentation tests on emulator (API ${{ matrix.api-level }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      # Both API levels must report even when the other one fails: API 34 is the CI baseline,
+      # API 30 (Android 11) is the reporter's actual device.
+      fail-fast: false
+      matrix:
+        api-level: [30, 34]
 
     steps:
       - name: Checkout
@@ -283,7 +289,7 @@ jobs:
       - name: Run instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           disable-animations: true
@@ -337,7 +343,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: instrumentation-test-report
+          name: instrumentation-test-report-api${{ matrix.api-level }}
           path: |
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/
@@ -348,7 +354,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: emulator-logcat
+          name: emulator-logcat-api${{ matrix.api-level }}
           path: '*.log'
           if-no-files-found: ignore
           retention-days: 7
