@@ -340,7 +340,7 @@ class RssParserTest {
         assertEquals("Empty", feed.title)
     }
 
-    @Test fun `feed with an item but no channel title still parses`() {
+    @Test fun `feed without a channel title is rejected instead of half parsed`() {
         val xml = """
             <?xml version="1.0" encoding="UTF-8"?>
             <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
@@ -352,9 +352,14 @@ class RssParserTest {
               </item>
             </channel></rss>
         """.trimIndent()
-        val feed = parser.parse(xml)
-        assertEquals("", feed.title)
-        assertEquals(1, feed.episodes.size)
+        // The parser's contract: a document with no channel title is not a usable feed, so the
+        // user gets a clear rejection rather than a podcast with no name.
+        try {
+            parser.parse(xml)
+            fail("expected FeedParseException for a feed without a title")
+        } catch (expected: FeedParseException) {
+            assertTrue("message was: ${expected.message}", expected.message!!.contains("Not a podcast feed"))
+        }
     }
 
     @Test fun `relative image urls are kept verbatim rather than guessed`() {

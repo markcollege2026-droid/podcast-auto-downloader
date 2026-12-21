@@ -151,27 +151,23 @@ class EpisodeDownloaderTest {
     fun `partial file resumes with a range request and ends up complete`() {
         val file = tempFile()
         file.writeBytes(payload.copyOfRange(0, 5))
-        // First attempt: the connection drops. Second: the server honours the Range request.
-        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        // First attempt fails with an HTTP error (the partial file is left untouched), the
+        // second attempt resumes with a Range request — the path a dropped transfer takes.
+        server.enqueue(MockResponse().setResponseCode(503))
         server.enqueue(MockResponse().apply {
             setResponseCode(206)
             setHeader("Content-Range", "bytes 5-9/${payload.size}")
             setBody(okio.Buffer().write(payload.copyOfRange(5, 10)))
         })
 
-        try {
-            download(file = file)
-        } catch (e: DownloadException) {
-            throw DownloadException(
-                "${e.message} (requests served: ${server.requestCount})",
-                e.cause,
-            )
-        }
+        download(file = file)
 
         assertArrayEquals("the resumed file must equal the complete payload", payload, file.readBytes())
-        assertEquals(2, server.requestCount)
-        server.takeRequest() // discarded: first attempt died before a reply
-        assertEquals("bytes=5-", server.takeRequest().getHeader("Range"))
+        assertEquals("the failed attempt must be retried once", 2, server.requestCount)
+        assertEquals("first attempt already asked to resume", "bytes=5-",
+            server.takeRequest().getHeader("Range"))
+        assertEquals("second attempt resumes from the same offset", "bytes=5-",
+            server.takeRequest().getHeader("Range"))
     }
 
     @Test

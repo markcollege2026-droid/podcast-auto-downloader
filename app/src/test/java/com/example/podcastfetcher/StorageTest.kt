@@ -11,6 +11,9 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 
 /**
@@ -19,6 +22,8 @@ import java.io.File
  * MimeAndStorageTest already covers mime guessing and the basic sanitiser rules; this class
  * focuses on the file-system behaviour the download flow depends on.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class StorageTest {
 
     private lateinit var storage: EpisodeStorage

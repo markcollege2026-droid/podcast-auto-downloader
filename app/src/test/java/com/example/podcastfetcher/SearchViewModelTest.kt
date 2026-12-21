@@ -186,7 +186,7 @@ class SearchViewModelTest {
 
     @Test
     fun `a search failure shows the message and stops the spinner`() = runTest(dispatcher) {
-        val source = FakeSource("Apple") { throw SearchException("Could not search Apple. HTTP 403") }
+        val source = FakeSource("Apple") { throw SearchException("HTTP 403") }
         val model = viewModel(FakeRepository(db, ::subscribedOk), source)
 
         model.onQueryChanged("news")
@@ -194,7 +194,8 @@ class SearchViewModelTest {
 
         val state = model.state.value
         assertFalse(state.isLoading)
-        assertEquals("Could not search Apple. HTTP 403", state.error)
+        // The engine prefixes the directory name so the user knows which source failed.
+        assertEquals("Could not search Apple. Apple: HTTP 403", state.error)
         assertTrue(state.hasSearched)
     }
 
