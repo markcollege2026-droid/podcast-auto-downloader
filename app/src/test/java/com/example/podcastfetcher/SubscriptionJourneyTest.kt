@@ -268,10 +268,9 @@ class SubscriptionJourneyTest {
             ),
         )
         val secondCheck = repository().checkAllPodcasts().single()
-        assertTrue("expected outcome, got $secondCheck", secondCheck is CheckOutcome.Success)
-        val outcome = secondCheck as CheckOutcome.Success
-        assertEquals("exactly the appended episode may be new", 1, outcome.newEpisodes.size)
-        assertEquals("The newest episode", outcome.newEpisodes.single().title)
+        assertTrue("check must not report an error: ${secondCheck.error}", secondCheck.error == null)
+        assertEquals("exactly the appended episode may be new", 1, secondCheck.newEpisodes.size)
+        assertEquals("The newest episode", secondCheck.newEpisodes.single().title)
         assertEquals("old episodes must never duplicate",
             total + 1, db.episodeDao().getByPodcast(success.podcast.id).size)
     }
