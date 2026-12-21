@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -169,8 +170,17 @@ class SubscriptionDatabaseTest {
     fun `concurrent subscriptions to different feeds keep episodes correctly owned`() = runTest {
         val urlA = server.url("/a.xml").toString()
         val urlB = server.url("/b.xml").toString()
-        server.enqueue(feedResponse(TestFeeds.rss(title = "Podcast A", items = listOf(TestFeeds.Item("a1")))))
-        server.enqueue(feedResponse(TestFeeds.rss(title = "Podcast B", items = listOf(TestFeeds.Item("b1")))))
+        // Enqueued responses are handed out in arrival order, which says nothing about which
+        // URL asked first; route by path so each feed answers for itself.
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/a.xml") ->
+                    feedResponse(TestFeeds.rss(title = "Podcast A", items = listOf(TestFeeds.Item("a1"))))
+                request.path!!.startsWith("/b.xml") ->
+                    feedResponse(TestFeeds.rss(title = "Podcast B", items = listOf(TestFeeds.Item("b1"))))
+                else -> feedResponse(TestFeeds.rss(items = listOf(TestFeeds.Item("1"))))
+            }
+        }
         val repo = repository()
 
         val results = listOf(
@@ -254,7 +264,11 @@ class SubscriptionDatabaseTest {
 
         assertTrue("expected success, got $result", result is SubscribeResult.Success)
         assertEquals(1, db.podcastDao().getAll().size)
-        assertEquals(0, db.episodeDao().getByPodcast(db.podcastDao().getAll().single().id).size)
+        // The show notes only item is recorded (so its guid is known later) but as ignored:
+        // an episode without audio can never reach the Inbox or be downloaded.
+        val stored = db.episodeDao().getByPodcast(db.podcastDao().getAll().single().id)
+        assertEquals(1, stored.size)
+        assertEquals(EpisodeStatus.IGNORED_OLD, stored.single().status)
     }
 
     @Test
@@ -341,7 +355,7 @@ class SubscriptionDatabaseTest {
         val converted = com.example.podcastfetcher.data.db.Converters().toStatus("SOMETHING_FUTURE")
         assertEquals(EpisodeStatus.IGNORED_OLD, converted)
         assertEquals(
-            EpisodeStatus.NEW,
+            "NEW",
             com.example.podcastfetcher.data.db.Converters().fromStatus(EpisodeStatus.NEW),
         )
     }

@@ -184,9 +184,14 @@ class StorageTest {
         val partial = File(storage.rootDir(), "crashed.mp3.part").apply { writeBytes(byteArrayOf(3)) }
         val notes = File(storage.rootDir(), "notes.txt").apply { writeBytes(byteArrayOf(4)) }
 
+        assertTrue("fixture kept", kept.exists())
+        assertTrue("fixture orphan", orphan.exists())
+        assertTrue("fixture partial", partial.exists())
+        assertTrue("fixture notes", notes.exists())
+
         val removed = storage.deleteOrphans(setOf(kept.absolutePath))
 
-        assertEquals(2, removed)
+        assertEquals("exactly the orphan and the partial go", 2, removed)
         assertTrue("referenced file must survive", kept.exists())
         assertFalse("unreferenced audio must be removed", orphan.exists())
         assertFalse("leftover .part files are the recovery case", partial.exists())
