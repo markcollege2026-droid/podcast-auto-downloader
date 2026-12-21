@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -114,6 +115,100 @@ class FeedFetcherTest {
         assertTrue("expected Failure, got $result", result is FeedFetchResult.Failure)
         assertTrue("message was: ${(result as FeedFetchResult.Failure).message}",
             (result as FeedFetchResult.Failure).message.contains("larger than"))
+    }
+
+    /**
+     * A valid feed document padded with legal whitespace to exactly [targetBytes], so the size
+     * limit can be tested on both sides of the real ceiling without a real-world megabyte feed.
+     */
+    private fun bodyOfSize(targetBytes: Int): String {
+        val base = TestFeeds.rss(items = listOf(TestFeeds.Item("ep-1")))
+        val pad = targetBytes - base.length
+        require(pad >= 0) { "target $targetBytes smaller than the base feed" }
+        return base.substringBefore("</channel>") + " ".repeat(pad) + base.substringAfter("</channel>")
+    }
+
+    @Test
+    fun `a valid feed at exactly the supported limit is accepted`() = runBlocking {
+        server.enqueue(ok(bodyOfSize(FeedFetcher.MAX_FEED_BYTES.toInt())))
+
+        val result = fetcher.fetch(feedUrl())
+
+        assertTrue("a document of exactly MAX_FEED_BYTES must pass, got $result",
+            result is FeedFetchResult.Success)
+        val success = result as FeedFetchResult.Success
+        assertEquals("The Example Show", success.feed.title)
+        assertEquals(1, success.feed.episodes.size)
+    }
+
+    @Test
+    fun `a valid feed above the old 10 MB threshold is accepted, and an explicit 10 MB cap still refuses it`() = runBlocking {
+        val elevenMb = bodyOfSize(11 * 1024 * 1024)
+
+        server.enqueue(ok(elevenMb))
+        val byDefault = fetcher.fetch(feedUrl())
+        assertTrue("11 MB must subscribe under the new default limit, got $byDefault",
+            byDefault is FeedFetchResult.Success)
+
+        // The ceiling itself still works when a caller asks for the old value.
+        server.enqueue(ok(elevenMb))
+        val capped = fetcher.fetch(feedUrl(), maxBytes = 10L * 1024 * 1024)
+        assertTrue("an explicit 10 MB cap must still refuse, got $capped",
+            capped is FeedFetchResult.Failure)
+        val cappedMessage = (capped as FeedFetchResult.Failure).message
+        assertTrue("message was: $cappedMessage", cappedMessage.contains("larger than"))
+    }
+
+    @Test
+    fun `a response over the supported limit is refused with a message that is not about audio`() = runBlocking {
+        server.enqueue(ok(bodyOfSize(FeedFetcher.MAX_FEED_BYTES.toInt() + 4096)))
+
+        val result = fetcher.fetch(feedUrl())
+
+        assertTrue("expected Failure, got $result", result is FeedFetchResult.Failure)
+        val message = (result as FeedFetchResult.Failure).message
+        assertTrue("must state the limit, was: $message", message.contains("larger than") && message.contains("32 MB"))
+        assertTrue("must say the limit is not about episode audio, was: $message",
+            message.contains("does not apply to episode audio"))
+    }
+
+    @Test
+    fun `size enforcement does not depend on Content-Length`() = runBlocking {
+        // Chunked transfer: no Content-Length header at all. A small feed must pass…
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/rss+xml")
+                .setChunkedBody(Buffer().writeUtf8(TestFeeds.rss()), 1024),
+        )
+        assertTrue("a small chunked feed must be accepted",
+            fetcher.fetch(feedUrl()) is FeedFetchResult.Success)
+
+        // …and an over-limit chunked feed must still be refused, because the cap is enforced
+        // on the stream itself, never on a header the server controls.
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/rss+xml")
+                .setChunkedBody(Buffer().writeUtf8(bodyOfSize(FeedFetcher.MAX_FEED_BYTES.toInt() + 4096)), 64 * 1024),
+        )
+        val overLimit = fetcher.fetch(feedUrl())
+        assertTrue("an over-limit chunked feed must be refused, got $overLimit",
+            overLimit is FeedFetchResult.Failure)
+    }
+
+    @Test
+    fun `a truncated response is a failure, never a crash`() = runBlocking {
+        // Cut mid-root-tag: nothing usable can be parsed, and the fetcher must answer with a
+        // user-presentable Failure instead of throwing out of the subscribe flow.
+        server.enqueue(ok(TestFeeds.rss(items = listOf(TestFeeds.Item("ep-1"))).take(60)))
+
+        val result = fetcher.fetch(feedUrl())
+
+        assertTrue("expected Failure for a truncated body, got $result",
+            result is FeedFetchResult.Failure)
+        val message = (result as FeedFetchResult.Failure).message
+        assertTrue("message must explain the problem, was: $message", message.isNotBlank())
     }
 
     @Test

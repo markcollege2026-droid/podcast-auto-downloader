@@ -93,7 +93,7 @@ class FeedFetcher(
         }
         val body = response.body ?: return FeedFetchResult.Failure("Empty response from the feed")
         val bytes = body.byteStream().use { stream -> readLimited(stream, maxBytes) }
-            ?: return FeedFetchResult.Failure("Feed is larger than ${maxBytes / 1024 / 1024} MB")
+            ?: return FeedFetchResult.Failure(tooLargeMessage(maxBytes))
         val feed = parser.parse(bytes.inputStream())
         if (feed.episodes.isEmpty() && feed.title.isNullOrBlank()) {
             return FeedFetchResult.Failure("This URL does not look like a podcast feed")
@@ -103,6 +103,18 @@ class FeedFetcher(
             etag = response.header("ETag"),
             lastModified = response.header("Last-Modified"),
         )
+    }
+
+    /**
+     * Refusal when the document exceeds [maxBytes]. States the limit is about the feed's XML
+     * listing — never about episode audio, which this limit does not measure — and what the
+     * publisher can do about it, so the message cannot be read as "the audio file is too big".
+     */
+    private fun tooLargeMessage(maxBytes: Long): String {
+        val limit = if (maxBytes >= 1024 * 1024) "${maxBytes / 1024 / 1024} MB" else "$maxBytes bytes"
+        return "Feed is larger than the $limit limit for feed XML. " +
+            "This limit does not apply to episode audio files; " +
+            "the publisher can shrink the feed by trimming old episode show notes."
     }
 
     /** Reads at most [limit] bytes; returns null when the body exceeds the limit. */
@@ -122,7 +134,24 @@ class FeedFetcher(
 
     companion object {
         const val USER_AGENT = "PodcastFetcher/1.0 (Android)"
-        const val MAX_FEED_BYTES = 10L * 1024 * 1024
+
+        /**
+         * Cap for one downloaded feed document, counted on the stream OkHttp hands us — which
+         * is already gunzipped (OkHttp negotiates gzip transparently), so a compressed response
+         * cannot expand past this cap either. [readLimited] aborts the moment the cap is
+         * crossed, so at most cap + one 16 KB read is ever buffered; [Content-Length] is never
+         * consulted, so a missing or lying header cannot bypass the cap.
+         *
+         * 32 MB replaces the original 10 MB, which refused legitimate subscriptions: real
+         * podcast feeds are documented at 24-27 MB (thousands of episodes carrying full show
+         * notes) and are served fine by podcast apps. The whole document is buffered before
+         * parsing on purpose — the parser must see a complete document or none at all, because
+         * a truncated baseline would let pre-existing episodes reappear as NEW on later checks.
+         * 32 MB still fits standard app heaps (128-256 MB, the app does not set largeHeap)
+         * alongside normal app state, while parse cost stays bounded by the parser's existing
+         * 1000-episode cap.
+         */
+        const val MAX_FEED_BYTES = 32L * 1024 * 1024
         const val INVALID_URL = "Enter a valid http:// or https:// RSS feed URL"
 
         /** Timeouts used for feed and search requests; download workers use their own client. */

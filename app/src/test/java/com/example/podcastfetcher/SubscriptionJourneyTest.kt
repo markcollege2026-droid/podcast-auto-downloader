@@ -207,4 +207,72 @@ class SubscriptionJourneyTest {
         assertEquals(0, db.podcastDao().getAll().size)
         assertEquals(0, db.episodeDao().getByStatus(EpisodeStatus.IGNORED_OLD).size)
     }
+
+    /**
+     * Regression for the 10 MB feed cap: a feed above the old threshold must subscribe, and the
+     * whole point — every pre-existing episode, including an undated one, stays IGNORED_OLD
+     * forever, so later checks can never resurrect old episodes as NEW. The undated episode is
+     * the canary: if the baseline had been built from a truncated feed, classifyNewEpisodes would
+     * treat it as new on the next check.
+     */
+    @Test
+    fun `a feed above the old 10 MB limit subscribes with a complete baseline`() = runTest {
+        val bigDescription = "Show notes ".repeat(4_500) // ~50 KB per episode
+        val dated = (1..250).map { i ->
+            TestFeeds.Item(
+                guid = "big-$i",
+                title = "Episode $i",
+                pubDate = "Tue, 13 Dec 2033 10:00:00 GMT",
+                description = bigDescription,
+            )
+        }
+        val undated = TestFeeds.Item(
+            guid = "big-undated",
+            title = "Undated episode",
+            pubDate = null,
+            description = bigDescription,
+        )
+        feedBody = TestFeeds.rss(items = dated + undated)
+        assertTrue(
+            "fixture must exceed the old 10 MB threshold, was ${feedBody.length} chars",
+            feedBody.length > 10 * 1024 * 1024,
+        )
+
+        val result = repository().subscribe(feedUrl = server.url("/feed.xml").toString())
+
+        assertTrue("large feed must subscribe, got $result", result is SubscribeResult.Success)
+        val success = result as SubscribeResult.Success
+        val total = dated.size + 1
+        assertEquals("every episode in the feed must be baselined", total, success.baselineCount)
+        val episodes = db.episodeDao().getByPodcast(success.podcast.id)
+        assertEquals("no episode of the large feed may be dropped", total, episodes.size)
+        assertTrue("every baseline episode must be IGNORED_OLD",
+            episodes.all { it.status == EpisodeStatus.IGNORED_OLD })
+        assertTrue("baseline must not surface in the Inbox", db.episodeDao().getByStatus(EpisodeStatus.NEW).isEmpty())
+
+        // Re-checking the unchanged large feed must not surface anything, especially the undated
+        // episode, which has no date to fall back on if the baseline were incomplete.
+        val firstCheck = repository().checkAllPodcasts()
+        assertEquals(1, firstCheck.size)
+        assertTrue("unchanged feed must yield no new episodes: ${firstCheck.single().newEpisodes}",
+            firstCheck.single().newEpisodes.isEmpty())
+        assertTrue(db.episodeDao().getByStatus(EpisodeStatus.NEW).isEmpty())
+
+        // A genuinely new episode added later is still detected exactly once.
+        feedBody = TestFeeds.rss(
+            items = dated + undated + TestFeeds.Item(
+                guid = "big-newest",
+                title = "The newest episode",
+                pubDate = "Wed, 14 Dec 2033 10:00:00 GMT",
+                description = "Latest notes",
+            ),
+        )
+        val secondCheck = repository().checkAllPodcasts().single()
+        assertTrue("expected outcome, got $secondCheck", secondCheck is CheckOutcome.Success)
+        val outcome = secondCheck as CheckOutcome.Success
+        assertEquals("exactly the appended episode may be new", 1, outcome.newEpisodes.size)
+        assertEquals("The newest episode", outcome.newEpisodes.single().title)
+        assertEquals("old episodes must never duplicate",
+            total + 1, db.episodeDao().getByPodcast(success.podcast.id).size)
+    }
 }
