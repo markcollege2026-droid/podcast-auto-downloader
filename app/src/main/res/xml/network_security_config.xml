@@ -9,4 +9,11 @@
     <!-- The iTunes Search API is HTTPS-only; no per-domain cleartext exception is needed.
          If you ever need to allow an http:// feed, add a <domain-config cleartextTrafficPermitted="true">
          entry for that exact host here (manual RSS entry accepts http/https). -->
+    <!-- Loopback only: the on-device integration tests feed the app from a local mock server.
+         No remote host can match these names, so real-world cleartext stays blocked. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <domain includeSubdomains="true">::1</domain>
+    </domain-config>
 </network-security-config>

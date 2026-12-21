@@ -95,7 +95,8 @@ class OnDeviceIntegrationTest {
 
     @Test
     fun uniqueFeedUrlIsEnforcedByTheDatabase() = runBlocking {
-        assertTrue(repository().subscribe(feedUrl()) is SubscribeResult.Success)
+        val subscribed = repository().subscribe(feedUrl())
+        assertTrue("subscribe must succeed, got $subscribed", subscribed is SubscribeResult.Success)
         val stored = db.podcastDao().getAll().single()
 
         var rejected = false
@@ -110,10 +111,12 @@ class OnDeviceIntegrationTest {
 
     @Test
     fun unsubscribingCascadesToEpisodes() = runBlocking {
-        val result = repository().subscribe(feedUrl()) as SubscribeResult.Success
-        assertEquals(1, db.episodeDao().getByPodcast(result.podcast.id).size)
+        val result = repository().subscribe(feedUrl())
+        assertTrue("subscribe must succeed, got $result", result is SubscribeResult.Success)
+        val podcastId = (result as SubscribeResult.Success).podcast.id
+        assertEquals(1, db.episodeDao().getByPodcast(podcastId).size)
 
-        repository().unsubscribe(result.podcast.id)
+        repository().unsubscribe(podcastId)
 
         assertEquals(0, db.podcastDao().getAll().size)
         assertEquals(0, db.episodeDao().getByStatus(EpisodeStatus.IGNORED_OLD).size)
@@ -121,7 +124,8 @@ class OnDeviceIntegrationTest {
 
     @Test
     fun episodeOwnershipStaysCorrectAcrossPodcasts() = runBlocking {
-        val first = repository().subscribe(feedUrl()) as SubscribeResult.Success
+        val first = repository().subscribe(feedUrl())
+        assertTrue("first subscribe must succeed, got $first", first is SubscribeResult.Success)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = MockResponse()
                 .setResponseCode(200)
@@ -129,10 +133,13 @@ class OnDeviceIntegrationTest {
                 .setBody(FEED_V1.replace("The Example Show", "Another Show"))
         }
         val secondUrl = server.url("/other.xml").toString()
-        val second = repository().subscribe(secondUrl) as SubscribeResult.Success
+        val second = repository().subscribe(secondUrl)
+        assertTrue("second subscribe must succeed, got $second", second is SubscribeResult.Success)
 
-        assertEquals(first.podcast.id, db.episodeDao().getByPodcast(first.podcast.id).single().podcastId)
-        assertEquals(second.podcast.id, db.episodeDao().getByPodcast(second.podcast.id).single().podcastId)
+        val firstId = (first as SubscribeResult.Success).podcast.id
+        val secondId = (second as SubscribeResult.Success).podcast.id
+        assertEquals(firstId, db.episodeDao().getByPodcast(firstId).single().podcastId)
+        assertEquals(secondId, db.episodeDao().getByPodcast(secondId).single().podcastId)
         assertEquals(2, db.podcastDao().getAll().size)
     }
 
