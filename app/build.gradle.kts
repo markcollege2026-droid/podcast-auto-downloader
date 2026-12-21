@@ -118,6 +118,9 @@ dependencies {
     // kxml2 provides an org.xmlpull.v1.XmlPullParser implementation for local unit tests
     // (android.util.Xml is only a stub on the JVM).
     testImplementation(libs.kxml2)
+    // Robolectric runs Room, WorkManager and the Android ViewModels on the JVM, so the
+    // subscription journey and the database tests run in the fast CI job instead of an emulator.
+    testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.androidx.room.testing)
@@ -126,4 +129,8 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.espresso.core)
+    // The instrumentation runner itself (not pulled in transitively on every AGP version) and
+    // MockWebServer, so on-device tests feed the app a deterministic local RSS server.
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.okhttp.mockwebserver)
 }

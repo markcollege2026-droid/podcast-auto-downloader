@@ -1,0 +1,153 @@
+package com.example.podcastfetcher
+
+import com.example.podcastfetcher.data.api.FeedFetcher
+import com.example.podcastfetcher.data.api.FeedFetchResult
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+/** Conditional GET, redirects, oversized bodies, HTTP errors and malformed URLs. */
+class FeedFetcherTest {
+
+    private lateinit var server: MockWebServer
+    private val fetcher = FeedFetcher(
+        OkHttpClient.Builder()
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(2, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build(),
+    )
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun feedUrl() = server.url("/feed.xml").toString()
+
+    private fun ok(body: String): MockResponse = MockResponse()
+        .setResponseCode(200)
+        .setHeader("Content-Type", "application/rss+xml")
+        .setBody(body)
+
+    @Test
+    fun `a valid feed is parsed and its validators are kept`() = runBlocking {
+        server.enqueue(
+            ok(TestFeeds.rss(items = listOf(TestFeeds.Item("ep-1"), TestFeeds.Item("ep-2"))))
+                .setHeader("ETag", "\"v1\"")
+                .setHeader("Last-Modified", "Mon, 01 Jan 2024 10:00:00 GMT"),
+        )
+
+        val result = fetcher.fetch(feedUrl())
+
+        assertTrue(result is FeedFetchResult.Success)
+        result as FeedFetchResult.Success
+        assertEquals("The Example Show", result.feed.title)
+        assertEquals(2, result.feed.episodes.size)
+        assertEquals("\"v1\"", result.etag)
+        assertEquals("Mon, 01 Jan 2024 10:00:00 GMT", result.lastModified)
+    }
+
+    @Test
+    fun `conditional headers are sent when validators are known`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(304))
+
+        val result = fetcher.fetch(feedUrl(), etag = "\"v1\"", lastModified = "Mon, 01 Jan 2024 10:00:00 GMT")
+
+        assertEquals(FeedFetchResult.NotModified, result)
+        val request = server.takeRequest()
+        assertEquals("\"v1\"", request.getHeader("If-None-Match"))
+        assertEquals("Mon, 01 Jan 2024 10:00:00 GMT", request.getHeader("If-Modified-Since"))
+    }
+
+    @Test
+    fun `a 304 without validators is still reported as not modified`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(304))
+        assertEquals(FeedFetchResult.NotModified, fetcher.fetch(feedUrl()))
+        assertNull(server.takeRequest().getHeader("If-None-Match"))
+    }
+
+    @Test
+    fun `http errors become failures with the status code`() = runBlocking {
+        for (code in listOf(404, 410, 500, 503)) {
+            server.enqueue(MockResponse().setResponseCode(code))
+            val result = fetcher.fetch(feedUrl())
+            assertTrue(result is FeedFetchResult.Failure)
+            assertTrue((result as FeedFetchResult.Failure).message.contains("$code"))
+        }
+    }
+
+    @Test
+    fun `an html page is rejected as not a podcast feed`() = runBlocking {
+        server.enqueue(ok(TestFeeds.notAFeed()))
+        val result = fetcher.fetch(feedUrl())
+        assertTrue(result is FeedFetchResult.Failure)
+        assertTrue((result as FeedFetchResult.Failure).message.contains("does not look like a podcast feed"))
+    }
+
+    @Test
+    fun `an oversized feed is refused instead of buffered`() = runBlocking {
+        server.enqueue(ok(TestFeeds.rss(items = (1..50).map { TestFeeds.Item("ep-$it") })))
+        val result = fetcher.fetch(feedUrl(), maxBytes = 200)
+        assertTrue(result is FeedFetchResult.Failure)
+        assertTrue((result as FeedFetchResult.Failure).message.contains("larger than"))
+    }
+
+    @Test
+    fun `a redirect is followed to the real feed`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/moved.xml"))
+        server.enqueue(ok(TestFeeds.rss()))
+
+        val result = fetcher.fetch(feedUrl())
+
+        assertTrue(result is FeedFetchResult.Success)
+        assertEquals("/feed.xml", server.takeRequest().path)
+        assertEquals("/moved.xml", server.takeRequest().path)
+    }
+
+    /**
+     * Regression: the request used to be built outside the guarded region, so a malformed feed
+     * URL escaped as an IllegalArgumentException and left the Subscribe button disabled forever.
+     */
+    @Test
+    fun `a malformed feed url is a result, never an exception`() = runBlocking {
+        val result = fetcher.fetch("https://exa mple.com/feed.xml")
+        assertTrue(result is FeedFetchResult.Failure)
+        assertEquals(FeedFetcher.INVALID_URL, (result as FeedFetchResult.Failure).message)
+    }
+
+    @Test
+    fun `a non http scheme is a result, never an exception`() = runBlocking {
+        val result = fetcher.fetch("file:///etc/passwd")
+        assertTrue(result is FeedFetchResult.Failure)
+    }
+
+    @Test
+    fun `a connection failure is reported as a network error`() = runBlocking {
+        server.shutdown()
+        val result = fetcher.fetch(feedUrl())
+        assertTrue(result is FeedFetchResult.Failure)
+        assertTrue((result as FeedFetchResult.Failure).message.contains("Network error"))
+    }
+
+    @Test
+    fun `an empty body is rejected`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(""))
+        val result = fetcher.fetch(feedUrl())
+        assertTrue(result is FeedFetchResult.Failure)
+    }
+}

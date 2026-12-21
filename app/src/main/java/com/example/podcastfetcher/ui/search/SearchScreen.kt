@@ -68,6 +68,15 @@ fun SearchScreen(
         }
     }
 
+    // A finished subscription closes its sheet: leaving it open hid the confirmation behind the
+    // modal sheet and made a successful subscribe look like nothing happened.
+    LaunchedEffect(state.subscribedFeedUrl) {
+        if (state.subscribedFeedUrl != null) {
+            selected = null
+            viewModel.consumeSubscribedSignal()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(

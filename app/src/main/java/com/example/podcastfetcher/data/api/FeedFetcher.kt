@@ -3,8 +3,12 @@ package com.example.podcastfetcher.data.api
 import com.example.podcastfetcher.data.parser.FeedParseException
 import com.example.podcastfetcher.data.parser.RssParser
 import com.example.podcastfetcher.data.model.ParsedFeed
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -27,6 +31,11 @@ sealed interface FeedFetchResult {
 /**
  * Downloads RSS feeds with conditional requests (ETag / If-None-Match and
  * Last-Modified / If-Modified-Since) and parses them with [RssParser].
+ *
+ * [fetch] never throws: every failure, including a malformed URL and a cancellation-free
+ * runtime error, comes back as [FeedFetchResult.Failure]. `PodcastRepository.subscribe` and the
+ * background check both depend on that, because a thrown exception leaves the Subscribe button
+ * disabled in the UI.
  */
 class FeedFetcher(
     private val client: OkHttpClient,
@@ -37,41 +46,28 @@ class FeedFetcher(
         etag: String? = null,
         lastModified: String? = null,
         maxBytes: Long = MAX_FEED_BYTES,
-    ): FeedFetchResult {
-        val requestBuilder = Request.Builder()
-            .url(feedUrl)
-            .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8")
-            .header("User-Agent", USER_AGENT)
-            .get()
-        if (!etag.isNullOrBlank()) requestBuilder.header("If-None-Match", etag)
-        if (!lastModified.isNullOrBlank()) requestBuilder.header("If-Modified-Since", lastModified)
+    ): FeedFetchResult = withContext(Dispatchers.IO) {
+        // Building the request can throw IllegalArgumentException for a malformed URL. It is
+        // inside the guarded region on purpose: a bad feed URL until now escaped as an exception
+        // and left the subscribe flow stuck.
+        val request = try {
+            val builder = Request.Builder()
+                .url(feedUrl)
+                .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8")
+                .header("User-Agent", USER_AGENT)
+                .get()
+            if (!etag.isNullOrBlank()) builder.header("If-None-Match", etag)
+            if (!lastModified.isNullOrBlank()) builder.header("If-Modified-Since", lastModified)
+            builder.build()
+        } catch (e: IllegalArgumentException) {
+            return@withContext FeedFetchResult.Failure(INVALID_URL, e)
+        }
 
-        return try {
-            client.newCall(requestBuilder.build()).execute().use { response ->
-                when {
-                    response.code == 304 -> FeedFetchResult.NotModified
-                    !response.isSuccessful -> FeedFetchResult.Failure(
-                        "Server returned HTTP ${response.code}",
-                    )
-                    else -> {
-                        val body = response.body ?: return FeedFetchResult.Failure("Empty response from the feed")
-                        val bytes = body.byteStream().use { stream -> readLimited(stream, maxBytes) }
-                        if (bytes == null) {
-                            return FeedFetchResult.Failure("Feed is larger than ${maxBytes / 1024 / 1024} MB")
-                        }
-                        val feed = parser.parse(bytes.inputStream())
-                        if (feed.episodes.isEmpty() && feed.title.isNullOrBlank()) {
-                            FeedFetchResult.Failure("This URL does not look like a podcast feed")
-                        } else {
-                            FeedFetchResult.Success(
-                                feed = feed,
-                                etag = response.header("ETag"),
-                                lastModified = response.header("Last-Modified"),
-                            )
-                        }
-                    }
-                }
-            }
+        try {
+            client.newCall(request).execute().use { response -> handleResponse(response, maxBytes) }
+        } catch (e: CancellationException) {
+            // Cancellation is control flow, not a feed error: let the caller's coroutine end.
+            throw e
         } catch (e: FeedParseException) {
             FeedFetchResult.Failure(e.message ?: "Could not parse the feed", e)
         } catch (e: IOException) {
@@ -83,10 +79,30 @@ class FeedFetcher(
             }
             FeedFetchResult.Failure(message, e)
         } catch (e: IllegalArgumentException) {
-            FeedFetchResult.Failure("Invalid feed URL", e)
+            FeedFetchResult.Failure(INVALID_URL, e)
         } catch (e: RuntimeException) {
             FeedFetchResult.Failure("Could not read the feed: ${e.message ?: "unknown error"}", e)
         }
+    }
+
+    /** Turns one HTTP exchange into a result. Never throws for a well-formed response. */
+    private fun handleResponse(response: Response, maxBytes: Long): FeedFetchResult {
+        if (response.code == 304) return FeedFetchResult.NotModified
+        if (!response.isSuccessful) {
+            return FeedFetchResult.Failure("Server returned HTTP ${response.code}")
+        }
+        val body = response.body ?: return FeedFetchResult.Failure("Empty response from the feed")
+        val bytes = body.byteStream().use { stream -> readLimited(stream, maxBytes) }
+            ?: return FeedFetchResult.Failure("Feed is larger than ${maxBytes / 1024 / 1024} MB")
+        val feed = parser.parse(bytes.inputStream())
+        if (feed.episodes.isEmpty() && feed.title.isNullOrBlank()) {
+            return FeedFetchResult.Failure("This URL does not look like a podcast feed")
+        }
+        return FeedFetchResult.Success(
+            feed = feed,
+            etag = response.header("ETag"),
+            lastModified = response.header("Last-Modified"),
+        )
     }
 
     /** Reads at most [limit] bytes; returns null when the body exceeds the limit. */
@@ -107,6 +123,7 @@ class FeedFetcher(
     companion object {
         const val USER_AGENT = "PodcastFetcher/1.0 (Android)"
         const val MAX_FEED_BYTES = 10L * 1024 * 1024
+        const val INVALID_URL = "Enter a valid http:// or https:// RSS feed URL"
 
         /** Timeouts used for feed and search requests; download workers use their own client. */
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()

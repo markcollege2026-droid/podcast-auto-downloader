@@ -165,4 +165,254 @@ class RssParserTest {
         assertNull(com.example.podcastfetcher.data.parser.FeedDateParser.parse("not a date"))
         assertNull(com.example.podcastfetcher.data.parser.FeedDateParser.parse(null))
     }
+
+    // ---------------------------------------------------------------------
+    // Regression coverage for defects found in the Phase 1 audit.
+    // ---------------------------------------------------------------------
+
+    @Test fun `non self closing enclosure does not swallow the rest of the item`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+            <title>Podcast</title>
+            <itunes:image href="https://cdn.example.com/art.jpg"/>
+            <item>
+              <title>Episode</title>
+              <pubDate>Sat, 06 Jan 2024 09:00:00 GMT</pubDate>
+              <enclosure url="https://cdn.example.com/a.mp3" length="1000" type="audio/mpeg"></enclosure>
+              <guid isPermaLink="false">enc-1</guid>
+              <itunes:image href="https://cdn.example.com/ep1.jpg"/>
+              <itunes:duration>42:00</itunes:duration>
+            </item>
+            </channel></rss>
+        """.trimIndent()
+        val feed = parser.parse(xml)
+        assertEquals(1, feed.episodes.size, "the enclosure must not consume the following elements")
+        val episode = feed.episodes.single()
+        assertEquals("Episode", episode.title)
+        assertEquals("enc-1", episode.guid)
+        assertEquals("https://cdn.example.com/a.mp3", episode.audioUrl)
+        assertEquals("https://cdn.example.com/ep1.jpg", episode.imageUrl)
+        assertEquals(42 * 60L, episode.durationSec)
+        assertNotNull("the publication date must survive the enclosure", episode.pubDate)
+    }
+
+    @Test fun `markup nested inside an enclosure never becomes an item field`() {
+        // Regression for F3: the enclosure branch used to leave the parser standing on its
+        // opening tag, so anything a feed wrapped in <enclosure> was read as an item sibling.
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+            <title>Podcast</title>
+            <itunes:image href="https://cdn.example.com/art.jpg"/>
+            <item>
+              <title>Episode</title>
+              <pubDate>Sat, 06 Jan 2024 09:00:00 GMT</pubDate>
+              <enclosure url="https://cdn.example.com/a.mp3" length="1000" type="audio/mpeg">
+                <guid isPermaLink="false">nested-guid</guid>
+                <itunes:duration>10:00</itunes:duration>
+              </enclosure>
+              <guid isPermaLink="false">real-guid</guid>
+            </item>
+            </channel></rss>
+        """.trimIndent()
+        val episode = parser.parse(xml).episodes.single()
+        assertEquals("the item's own guid must win", "real-guid", episode.guid)
+        assertEquals("a duration nested in the enclosure is not the item's",
+            null, episode.durationSec)
+        assertEquals("https://cdn.example.com/a.mp3", episode.audioUrl)
+    }
+
+    @Test fun `item without guid falls back to the enclosure url`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+            <title>Podcast</title>
+            <itunes:image href="https://cdn.example.com/art.jpg"/>
+            <item>
+              <title>No guid</title>
+              <pubDate>Sat, 06 Jan 2024 09:00:00 GMT</pubDate>
+              <enclosure url="https://cdn.example.com/fallback.mp3" length="1000" type="audio/mpeg"/>
+            </item>
+            <item>
+              <title>Empty guid</title>
+              <guid></guid>
+              <pubDate>Sun, 07 Jan 2024 09:00:00 GMT</pubDate>
+              <enclosure url="https://cdn.example.com/empty-guid.mp3" length="1000" type="audio/mpeg"/>
+            </item>
+            <item>
+              <title>Blank guid</title>
+              <guid>   </guid>
+              <pubDate>Mon, 08 Jan 2024 09:00:00 GMT</pubDate>
+              <enclosure url="https://cdn.example.com/blank-guid.mp3" length="1000" type="audio/mpeg"/>
+            </item>
+            </channel></rss>
+        """.trimIndent()
+        val episodes = parser.parse(xml).episodes
+        assertEquals(3, episodes.size)
+        episodes.forEach { episode ->
+            assertTrue("synthetic guid expected, got ${episode.guid}", episode.guidIsSynthetic)
+            assertTrue(episode.guid.startsWith("synthetic:"))
+            assertNotNull("pubDate must survive for ${episode.guid}", episode.pubDate)
+        }
+        // distinct enclosure urls must produce distinct identities, or episodes collapse
+        assertEquals(3, episodes.map { it.guid }.toSet().size)
+        // and the identity is stable across parses
+        assertEquals(episodes.map { it.guid }, parser.parse(xml).episodes.map { it.guid })
+    }
+
+    @Test fun `item without guid or enclosure is skipped instead of breaking the feed`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+            <title>Podcast</title>
+            <itunes:image href="https://cdn.example.com/art.jpg"/>
+            <item>
+              <title>Unplayable item</title>
+              <pubDate>Sat, 06 Jan 2024 09:00:00 GMT</pubDate>
+            </item>
+            <item>
+              <title>Playable item</title>
+              <pubDate>Sun, 07 Jan 2024 09:00:00 GMT</pubDate>
+              <guid isPermaLink="false">ok-1</guid>
+              <enclosure url="https://cdn.example.com/ok.mp3" length="1000" type="audio/mpeg"/>
+            </item>
+            </channel></rss>
+        """.trimIndent()
+        val episodes = parser.parse(xml).episodes
+        assertEquals(2, episodes.size, "an item without guid and enclosure still gets a synthetic id")
+        assertTrue("unidentified items fall back to a synthetic guid", episodes[0].guidIsSynthetic)
+        assertTrue(episodes[0].guid.startsWith("synthetic:"))
+        assertEquals("ok-1", episodes[1].guid)
+    }
+
+    @Test fun `undated backdated and future dates are parsed into epoch millis`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+            <title>Podcast</title>
+            <itunes:image href="https://cdn.example.com/art.jpg"/>
+            <item>
+              <title>Undated</title>
+              <guid isPermaLink="false">undated</guid>
+              <enclosure url="https://cdn.example.com/u.mp3" length="1000" type="audio/mpeg"/>
+            </item>
+            <item>
+              <title>Future</title>
+              <guid isPermaLink="false">future</guid>
+              <pubDate>Sun, 06 Dec 2099 09:00:00 GMT</pubDate>
+              <enclosure url="https://cdn.example.com/f.mp3" length="1000" type="audio/mpeg"/>
+            </item>
+            <item>
+              <title>Backdated</title>
+              <guid isPermaLink="false">backdated</guid>
+              <pubDate>Mon, 01 Jan 2024 09:00:00 GMT</pubDate>
+              <enclosure url="https://cdn.example.com/b.mp3" length="1000" type="audio/mpeg"/>
+            </item>
+            <item>
+              <title>Old</title>
+              <guid isPermaLink="false">old</guid>
+              <pubDate>Fri, 01 Dec 2023 09:00:00 GMT</pubDate>
+              <enclosure url="https://cdn.example.com/o.mp3" length="1000" type="audio/mpeg"/>
+            </item>
+            </channel></rss>
+        """.trimIndent()
+        val byGuid = parser.parse(xml).episodes.associateBy { it.guid }
+        assertNull("an item without pubDate keeps a null date", byGuid.getValue("undated").pubDate)
+        val old = byGuid.getValue("old").pubDate!!
+        val backdated = byGuid.getValue("backdated").pubDate!!
+        val future = byGuid.getValue("future").pubDate!!
+        assertTrue("01 Dec 2023 is before 01 Jan 2024", old < backdated)
+        assertTrue("01 Jan 2024 is before 06 Dec 2099", backdated < future)
+        assertTrue("the year 2099 is far away", future > 4_000_000_000_000L)
+    }
+
+    @Test fun `feed without channel items parses to an empty list`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+              <title>Empty</title>
+              <itunes:image href="https://cdn.example.com/art.jpg"/>
+            </channel></rss>
+        """.trimIndent()
+        val feed = parser.parse(xml)
+        assertEquals(0, feed.episodes.size)
+        assertEquals("Empty", feed.title)
+    }
+
+    @Test fun `feed with an item but no channel title still parses`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+              <item>
+                <title>Episode</title>
+                <guid isPermaLink="false">no-title</guid>
+                <pubDate>Sat, 06 Jan 2024 09:00:00 GMT</pubDate>
+                <enclosure url="https://cdn.example.com/a.mp3" length="1000" type="audio/mpeg"/>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val feed = parser.parse(xml)
+        assertEquals("", feed.title)
+        assertEquals(1, feed.episodes.size)
+    }
+
+    @Test fun `relative image url is rejected rather than stored unusable`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+              <title>Relative art</title>
+              <itunes:image href="/images/art.jpg"/>
+              <item>
+                <title>Episode</title>
+                <guid isPermaLink="false">rel</guid>
+                <pubDate>Sat, 06 Jan 2024 09:00:00 GMT</pubDate>
+                <enclosure url="https://cdn.example.com/a.mp3" length="1000" type="audio/mpeg"/>
+                <itunes:image href="images/ep.jpg"/>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val feed = parser.parse(xml)
+        assertEquals("", feed.artworkUrl)
+        assertEquals("", feed.episodes.single().imageUrl)
+    }
+
+    @Test fun `oversized feed with a long description parses completely`() {
+        val bytes = checkNotNull(javaClass.classLoader?.getResourceAsStream("rss_huge.xml")) {
+            "rss_huge.xml fixture missing"
+        }.readBytes()
+        assertTrue("fixture should be larger than 10KB to be meaningful", bytes.size > 10_000)
+        val feed = parser.parse(bytes.inputStream())
+        assertEquals(13, feed.episodes.size)
+        assertEquals("Huge Podcast", feed.title)
+        val long = feed.episodes.first { it.guid == "huge-long" }
+        assertTrue(long.description.length > 4_000)
+        assertTrue(long.description.startsWith("This episode continues"))
+        assertEquals("https://cdn.example.com/huge/long.mp3", long.audioUrl)
+    }
+
+    @Test fun `duplicate guid entries all survive parsing so dedup can be observed`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+            <title>Podcast</title>
+            <itunes:image href="https://cdn.example.com/art.jpg"/>
+            <item>
+              <title>First copy</title>
+              <guid isPermaLink="false">dup</guid>
+              <pubDate>Sat, 06 Jan 2024 09:00:00 GMT</pubDate>
+              <enclosure url="https://cdn.example.com/one.mp3" length="1000" type="audio/mpeg"/>
+            </item>
+            <item>
+              <title>Second copy</title>
+              <guid isPermaLink="false">dup</guid>
+              <pubDate>Sat, 06 Jan 2024 10:00:00 GMT</pubDate>
+              <enclosure url="https://cdn.example.com/two.mp3" length="1000" type="audio/mpeg"/>
+            </item>
+            </channel></rss>
+        """.trimIndent()
+        val episodes = parser.parse(xml).episodes
+        assertEquals(2, episodes.size, "parsing keeps both; the repository dedupes by unique index")
+        assertEquals(listOf("dup", "dup"), episodes.map { it.guid })
+    }
 }

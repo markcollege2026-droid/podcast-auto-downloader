@@ -201,6 +201,10 @@ class RssParser(
                     item.enclosureType = parser.getAttributeValue(null, "type")
                     item.enclosureLength = parser.getAttributeValue(null, "length")?.trim()?.toLongOrNull()
                 }
+                // Consume the element: without this the parser keeps walking into the enclosure's
+                // body, and any markup a feed nests there (or text it wraps) is mistaken for an
+                // item field — a nested <guid> used to overwrite the real one.
+                skip(parser)
             }
             localName == "link" -> {
                 val rel = parser.getAttributeValue(null, "rel")

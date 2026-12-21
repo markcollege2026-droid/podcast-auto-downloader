@@ -10,6 +10,7 @@ import com.example.podcastfetcher.data.model.EpisodeStatus
 import com.example.podcastfetcher.data.parser.MimeTypes
 import com.example.podcastfetcher.domain.ClassifiedEpisode
 import com.example.podcastfetcher.domain.EpisodeClassifier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -38,7 +39,7 @@ data class CheckOutcome(
  * Single source of truth for podcasts and episodes. Used by the UI layer, WorkManager workers
  * and the notification receiver alike.
  */
-class PodcastRepository(
+open class PodcastRepository(
     private val podcastDao: PodcastDao,
     private val episodeDao: EpisodeDao,
     private val feedFetcher: FeedFetcher,
@@ -50,7 +51,7 @@ class PodcastRepository(
     private val transaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
 ) {
 
-    val podcasts: Flow<List<PodcastEntity>> = podcastDao.observeAll()
+    open val podcasts: Flow<List<PodcastEntity>> = podcastDao.observeAll()
 
     fun podcast(id: Long): Flow<PodcastEntity?> = podcastDao.observeById(id)
 
@@ -62,17 +63,39 @@ class PodcastRepository(
      * Subscribes to [feedUrl]: fetches the feed once, stores the podcast and records every
      * existing episode as IGNORED_OLD so the Inbox only ever contains later releases.
      */
-    suspend fun subscribe(
+    open suspend fun subscribe(
         feedUrl: String,
         titleHint: String? = null,
         authorHint: String? = null,
         artworkHint: String? = null,
     ): SubscribeResult = withContext(Dispatchers.IO) {
         val url = feedUrl.trim()
-        val existing = podcastDao.getByFeedUrl(url)
-        if (existing != null) return@withContext SubscribeResult.AlreadySubscribed(existing)
+        if (!isHttpUrl(url)) {
+            return@withContext SubscribeResult.Failure("Enter a valid http:// or https:// RSS feed URL")
+        }
+        try {
+            subscribeInternal(url, titleHint, authorHint, artworkHint)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The contract is a SubscribeResult, never an exception: the UI restores its busy
+            // state from the result, so a throw would leave the Subscribe button disabled.
+            SubscribeResult.Failure(
+                e.message?.takeIf { it.isNotBlank() } ?: "Could not save the subscription",
+            )
+        }
+    }
 
-        when (val result = feedFetcher.fetch(url)) {
+    private suspend fun subscribeInternal(
+        url: String,
+        titleHint: String?,
+        authorHint: String?,
+        artworkHint: String?,
+    ): SubscribeResult {
+        val existing = podcastDao.getByFeedUrl(url)
+        if (existing != null) return SubscribeResult.AlreadySubscribed(existing)
+
+        return when (val result = feedFetcher.fetch(url)) {
             is FeedFetchResult.Failure -> SubscribeResult.Failure(result.message)
             FeedFetchResult.NotModified -> SubscribeResult.Failure("The feed server returned an unexpected 304")
             is FeedFetchResult.Success -> {
@@ -104,15 +127,24 @@ class PodcastRepository(
                         result = SubscribeResult.Success(stored, baseline.size)
                     }
                     result ?: SubscribeResult.Failure("Could not save the subscription")
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     // Unique index on feedUrl: a concurrent subscribe won the race. The
                     // transaction rolled back, so nothing was half-written.
-                    podcastDao.getByFeedUrl(url)?.let { return@withContext SubscribeResult.AlreadySubscribed(it) }
-                    return@withContext SubscribeResult.Failure("Could not save the subscription: ${e.message}")
+                    podcastDao.getByFeedUrl(url)?.let { return SubscribeResult.AlreadySubscribed(it) }
+                    return SubscribeResult.Failure("Could not save the subscription: ${e.message}")
                 }
             }
         }
     }
+
+    /** True for an absolute http(s) URL with no whitespace; anything else is rejected up front. */
+    private fun isHttpUrl(value: String): Boolean =
+        value.isNotEmpty() &&
+            !value.any { it.isWhitespace() } &&
+            (value.startsWith("http://", ignoreCase = true) || value.startsWith("https://", ignoreCase = true)) &&
+            value.substringAfter("://").isNotBlank()
 
     suspend fun unsubscribe(podcastId: Long) {
         podcastDao.deleteById(podcastId) // episodes cascade
