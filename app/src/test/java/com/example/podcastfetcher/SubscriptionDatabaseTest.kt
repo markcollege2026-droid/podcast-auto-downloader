@@ -155,8 +155,8 @@ class SubscriptionDatabaseTest {
             async { repo.subscribe(url) },
         ).awaitAll()
 
-        assertTrue(results.all { it is SubscribeResult.Success || it is SubscribeResult.AlreadySubscribed },
-            "results: $results")
+        assertTrue("results: $results",
+            results.all { it is SubscribeResult.Success || it is SubscribeResult.AlreadySubscribed })
         assertEquals(1, db.podcastDao().getAll().size)
     }
 
@@ -173,7 +173,7 @@ class SubscriptionDatabaseTest {
             async { repo.subscribe(urlB) },
         ).awaitAll()
 
-        assertTrue(results.all { it is SubscribeResult.Success }, "results: $results")
+        assertTrue("results: $results", results.all { it is SubscribeResult.Success })
         val podcasts = db.podcastDao().getAll()
         assertEquals(2, podcasts.size)
         val a = db.podcastDao().getByFeedUrl(urlA)!!

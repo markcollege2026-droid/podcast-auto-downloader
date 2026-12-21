@@ -386,8 +386,9 @@ class RssParserTest {
         assertEquals(13, feed.episodes.size)
         assertEquals("Huge Podcast", feed.title)
         val long = feed.episodes.first { it.guid == "huge-long" }
-        assertTrue(long.description.length > 4_000)
-        assertTrue(long.description.startsWith("This episode continues"))
+        val description = checkNotNull(long.description) { "the long description must be parsed" }
+        assertTrue("description too short: ${description.length}", description.length > 4_000)
+        assertTrue(description.startsWith("This episode continues"))
         assertEquals("https://cdn.example.com/huge/long.mp3", long.audioUrl)
     }
 
