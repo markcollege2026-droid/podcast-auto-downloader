@@ -100,6 +100,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.navigation.compose)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    // Provides the ComponentActivity that createComposeRule() launches for instrumented
+    // Compose tests; debug-only, so the release manifest is untouched.
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

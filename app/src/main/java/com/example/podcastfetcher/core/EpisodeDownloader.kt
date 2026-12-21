@@ -107,10 +107,19 @@ class EpisodeDownloader(
             val total: Long
             when {
                 code == 206 -> {
-                    // Partial content: verify the range starts where we asked.
+                    // Partial content: the offset of the appended bytes must be proven before
+                    // the file is touched. A Range request was sent whenever existing > 0, so
+                    // a missing or unparseable Content-Range leaves us blind — appending
+                    // anyway could stitch bytes onto the wrong offset and silently corrupt
+                    // the episode.
                     val contentRange = response.header("Content-Range")
                     val start = parseContentRangeStart(contentRange)
-                    if (start != null && start != existing) {
+                    if (start == null) {
+                        if (existing > 0) {
+                            tempFile.delete()
+                            throw DownloadException("Server answered 206 without a valid Content-Range")
+                        }
+                    } else if (start != existing) {
                         tempFile.delete()
                         throw DownloadException("Server resumed at the wrong offset")
                     }

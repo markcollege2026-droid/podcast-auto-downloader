@@ -227,6 +227,56 @@ class EpisodeDownloaderTest {
         assertFalse(file.exists())
     }
 
+    @Test
+    fun `a valid Content-Range resumes exactly at the local offset`() {
+        val file = tempFile()
+        file.writeBytes(payload.copyOfRange(0, 5))
+        server.enqueue(MockResponse().apply {
+            setResponseCode(206)
+            setHeader("Content-Range", "bytes 5-9/${payload.size}")
+            setBody(okio.Buffer().write(payload.copyOfRange(5, 10)))
+        })
+
+        download(file = file)
+
+        assertArrayEquals("the resumed file must equal the complete payload", payload, file.readBytes())
+        assertEquals("bytes=5-", server.takeRequest().getHeader("Range"))
+    }
+
+    @Test
+    fun `206 without Content-Range while resuming is rejected and the partial is discarded`() {
+        val file = tempFile()
+        file.writeBytes(payload.copyOfRange(0, 5))
+        // A range request was sent, but the answer carries no offset to verify against.
+        server.enqueue(MockResponse().apply {
+            setResponseCode(206)
+            setBody(okio.Buffer().write(payload.copyOfRange(5, 10)))
+        })
+
+        val error = expectDownloadFailure { download(file = file) }
+
+        assertTrue(error.message!!, error.message!!.contains("Content-Range"))
+        assertFalse("the unverifiable partial must be discarded, never appended to", file.exists())
+        assertEquals("a discarded partial must not trigger a blind retry", 1, server.requestCount)
+    }
+
+    @Test
+    fun `206 with a malformed Content-Range while resuming is rejected`() {
+        val file = tempFile()
+        file.writeBytes(payload.copyOfRange(0, 5))
+        server.enqueue(MockResponse().apply {
+            setResponseCode(206)
+            setHeader("Content-Range", "bytes=not-a-range")
+            setBody(okio.Buffer().write(payload.copyOfRange(5, 10)))
+        })
+
+        val error = expectDownloadFailure { download(file = file) }
+
+        assertTrue(error.message!!, error.message!!.contains("Content-Range"))
+        assertFalse(file.exists())
+        assertEquals(1, server.requestCount)
+    }
+
     // ------------------------------------------------------------------
     // Size verification, retries, redirects, cancellation
     // ------------------------------------------------------------------

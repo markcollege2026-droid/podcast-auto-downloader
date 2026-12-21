@@ -61,11 +61,14 @@ fun SearchScreen(
     var selected by remember { mutableStateOf<PodcastSearchResult?>(null) }
     var showManualDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.message) {
-        state.message?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.consumeMessage()
-        }
+    LaunchedEffect(state.message, selected) {
+        val msg = state.message ?: return@LaunchedEffect
+        // The detail sheet covers the snackbar area. While it is open the sheet renders the
+        // message itself, so showing (and consuming) it here would clear the only copy the
+        // user could have read.
+        if (selected != null) return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.consumeMessage()
     }
 
     // A finished subscription closes its sheet: leaving it open hid the confirmation behind the
@@ -185,6 +188,7 @@ fun SearchScreen(
             result = result,
             isSubscribing = state.subscribingFeedUrl == result.feedUrl,
             alreadySubscribed = result.feedUrl in state.subscribedFeedUrls,
+            message = state.message,
             onSubscribe = { viewModel.subscribe(result) },
             onDismiss = { selected = null },
         )
@@ -208,6 +212,7 @@ private fun PodcastDetailSheet(
     result: PodcastSearchResult,
     isSubscribing: Boolean,
     alreadySubscribed: Boolean,
+    message: String?,
     onSubscribe: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -264,6 +269,14 @@ private fun PodcastDetailSheet(
                         "Only episodes published after you subscribe are reported.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (message != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
         }

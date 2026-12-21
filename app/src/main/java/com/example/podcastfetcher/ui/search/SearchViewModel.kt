@@ -41,7 +41,7 @@ data class SearchUiState(
  * journey (including failure and concurrency paths) can be driven by tests without touching the
  * network or the real database.
  */
-class SearchViewModel(
+class SearchViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: PodcastRepository =
         (application as PodcastFetcherApp).container.podcastRepository,
