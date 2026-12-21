@@ -19,16 +19,17 @@ transfer went through.
 
 1. [Building](#building)
 2. [CI](#ci)
-3. [How the app works](#how-the-app-works)
-4. [Architecture](#architecture)
-5. [Data model](#data-model)
-6. [Notifications and channels](#notifications-and-channels)
-7. [Downloads](#downloads)
-8. [Sharing and deleting after share](#sharing-and-deleting-after-share)
-9. [Network security](#network-security)
-10. [Tests](#tests)
-11. [Decisions and trade-offs](#decisions-and-trade-offs)
-12. [Known limitations](#known-limitations)
+3. [Downloading and installing the release APK](#downloading-and-installing-the-release-apk)
+4. [How the app works](#how-the-app-works)
+5. [Architecture](#architecture)
+6. [Data model](#data-model)
+7. [Notifications and channels](#notifications-and-channels)
+8. [Downloads](#downloads)
+9. [Sharing and deleting after share](#sharing-and-deleting-after-share)
+10. [Network security](#network-security)
+11. [Tests](#tests)
+12. [Decisions and trade-offs](#decisions-and-trade-offs)
+13. [Known limitations](#known-limitations)
 
 ---
 
@@ -41,6 +42,8 @@ the Gradle wrapper (committed).
 # from the repository root
 ./gradlew testDebugUnitTest     # unit tests
 ./gradlew assembleDebug         # debug APK -> app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease       # release APK -> app/build/outputs/apk/release/app-release.apk
+./gradlew lintRelease           # lint report -> app/build/reports/lint-results-release.*
 ```
 
 The debug keystore is committed at `app/debug.keystore` (alias `androiddebugkey`, store and key
@@ -48,8 +51,14 @@ password `android`, validity 10000 days) and is used by `signingConfigs.debug`. 
 local or CI — is therefore signed with the same key, so a new APK installs over an older one
 without uninstalling. If the keystore is ever missing, CI regenerates it before building.
 
-Debug builds have R8/ProGuard **disabled** (`isMinifyEnabled = false`). Release builds are out of
-scope.
+Debug builds have R8/ProGuard **disabled** (`isMinifyEnabled = false`).
+
+The `release` build type builds the **real release variant** (not a renamed debug build): also
+with R8 disabled, **not debuggable**, and **signed with the same committed debug keystore**
+(`signingConfig = signingConfigs.debug` — alias `androiddebugkey`). There is no production
+keystore in this repository by design; see
+[Downloading and installing the release APK](#downloading-and-installing-the-release-apk) for
+what that means for distribution.
 
 ### CI
 
@@ -65,18 +74,71 @@ on `workflow_dispatch`:
    open-source `basic` cache provider
 7. regenerate the wrapper jar *only if* it is missing
 8. regenerate `app/debug.keystore` *only if* it is missing
-9. `./gradlew :app:testDebugUnitTest :app:assembleDebug` in one invocation
-10. **verify the APK** — the file exists, `apksigner verify --print-certs` reports the committed
-    debug key (`CN=Android Debug`), and its size and SHA-256 are printed to the log and the run
-    summary
-11. write a run summary (test counts per class + APK size/SHA-256) and upload the unit-test report
-    and the APK as artifacts (`app-debug-apk`, 14-day retention)
+9. `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintRelease`
+   in one invocation (unit tests, both variants, and lint)
+10. **verify both APKs** — each file exists; `apksigner verify --print-certs` reports the
+    committed debug key (`CN=Android Debug`); for the release APK, `aapt dump badging` must show
+    package `com.example.podcastfetcher` with its version name/code, and the manifest must **not**
+    carry the debuggable flag. Sizes and SHA-256 hashes go to the log and the run summary
+11. write a run summary (test counts per class + APK sizes/SHA-256 hashes) and upload
+    `unit-test-report`, `app-debug-apk` and `app-release-apk` (14-day retention); lint and test
+    totals are also emitted as run annotations
 
-**Getting the APK:** open the **Actions** tab → pick the “Android CI” run → download
-`app-debug-apk` from the **Artifacts** section. The workflow file is committed, so no repository
-secrets or extra setup are needed; to publish a build, push the repo to GitHub (`git remote add
-origin git@github.com:<you>/<repo>.git && git push -u origin main`), or trigger a run by hand with
-**Run workflow** / pushing a tag (`git tag v1.0 && git push --tags`).
+A separate **`release` job** runs only when a **tag** is pushed (and only after `build` and both
+`instrumentation` jobs succeed): it downloads `app-release-apk`, records its size and SHA-256,
+and publishes a **GitHub Release** for that tag with the APK attached
+(`podcast-fetcher-<tag>-release.apk`). It needs `contents: write` via the built-in
+`GITHUB_TOKEN` — **no repository secrets** are used.
+
+**Getting the APK:** for normal use, download from the
+**[Releases page](https://github.com/markcollege2026-droid/podcast-auto-downloader/releases)**
+(see the next section). For CI artifacts of any run, open the **Actions** tab → pick the
+“Android CI” run → download `app-debug-apk` or `app-release-apk` from **Artifacts**. Trigger a
+run by hand with **Run workflow**; publish a release with `git tag v1.0 && git push origin v1.0`.
+
+---
+
+## Downloading and installing the release APK
+
+**Download.** Open the
+[Releases page](https://github.com/markcollege2026-droid/podcast-auto-downloader/releases),
+pick the latest release, and download the attached APK asset
+(`podcast-fetcher-<tag>-release.apk`, e.g. `podcast-fetcher-v1.0-release.apk`). Every asset is
+built by CI from the tagged commit: the `release` variant, signature- and metadata-verified
+before it is uploaded — no local build needed.
+
+**Install (sideload).**
+
+1. Get the `.apk` onto the device (browser download, cable, share sheet, …).
+2. Open it. Android blocks installs from unknown sources by default, so the system shows
+   *“For your safety, your phone currently isn't allowed to install unknown apps from this
+   source”* — tap **Settings** and allow installs **from the app you are installing *from***
+   (your browser, Files app, etc.). That permission is per-source and can be revoked afterwards.
+3. Open the file again and tap **Install**. With a computer, the equivalent is
+   `adb install -r podcast-fetcher-v1.0-release.apk`.
+
+**This APK is signed with the Android debug key** — the committed `app/debug.keystore`
+(alias `androiddebugkey`), exactly the same key every debug build uses. Two consequences:
+
+* A release APK installs **over** an earlier debug or release APK without uninstalling
+  (same key, same package).
+* It is **not** a production / Play-store signature. This artifact exists for convenient
+  testing and direct distribution. A future production-signed release would use a
+  **different** key and could not update this APK in place — it would require uninstalling
+  first, or signing with the same debug key.
+
+**What this build is** (verified by CI before upload): package `com.example.podcastfetcher`,
+version name and version code from `app/build.gradle.kts` (currently `1.0` / `1`),
+`minSdk 26` / `targetSdk 34`, release variant, **not debuggable**, R8 disabled.
+
+**Permissions and background behaviour** (straight from `AndroidManifest.xml` and the
+scheduler): `INTERNET` and `ACCESS_NETWORK_STATE` (feed checks and downloads);
+`POST_NOTIFICATIONS` (requested at runtime on Android 13+ — without it the app works but never
+notifies); `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_DATA_SYNC` (download progress); and
+`WRITE_EXTERNAL_STORAGE` declared up to API 28 only (downloads use app-specific storage, so no
+storage permission is needed on modern devices). Feed checks run in the background through
+WorkManager (`check_podcasts_periodic`, interval and Wi-Fi-only constraints configurable in
+Settings — details in [How the app works](#how-the-app-works)).
 
 ---
 
@@ -356,8 +418,8 @@ Design points:
 
 ## Tests
 
-Run with `./gradlew testDebugUnitTest` (79 tests, all passing). Fixtures live in
-`app/src/test/resources/fixtures/`.
+Run with `./gradlew testDebugUnitTest` (227 tests in the sources, all passing in CI — the CI
+run summary lists per-class counts). Fixtures live in `app/src/test/resources/fixtures/`.
 
 | Test class | Covers |
 |---|---|
@@ -372,6 +434,11 @@ Run with `./gradlew testDebugUnitTest` (79 tests, all passing). Fixtures live in
 | `UrlValidationTest` | the manual RSS fallback accepts only http/https, defaults a missing scheme to https, rejects `ftp:`/`file:`/`content:`/`javascript:`, blank hosts and URLs with spaces |
 | `DateParsingRegressionTest` | RFC-822 dates with a **single-digit day or hour** (`Wed, 9 Dec 2026 10:45:00 +0000`, `Wed, 9 Dec 2026 9:45:00 +0000`), named zones, day-only values, two-digit/ISO formats still working, unparseable input returning `null`, and such an old episode being classified `IGNORED_OLD` rather than `NEW` |
 | `ForegroundServiceManifestTest` | the manifest override giving WorkManager's `SystemForegroundService` the `dataSync` type, the matching `FOREGROUND_SERVICE`/`FOREGROUND_SERVICE_DATA_SYNC` permissions, and `DownloadEpisodeWorker` passing that type + implementing `getForegroundInfo()` |
+
+Since that table was written the suite has grown — search-sheet and subscribe-failure
+visibility regressions, the download-worker cancellation/recovery tests, the subscription
+journey (including the >10 MB feed baseline), the feed-size limit tests, and the
+notification-permission journey — and CI runs them all on every push.
 
 Because `android.util.Xml` is only a stub on the JVM, `RssParser` takes an injectable parser
 factory; the tests inject kxml2 (`testImplementation(libs.kxml2)`), so the **real parser code**
@@ -438,5 +505,7 @@ entry for that exact host — nothing else is affected.
 * WorkManager's minimum periodic interval is 15 minutes; the shortest option in Settings matches it.
 * Cleartext (`http://`) feeds cannot be fetched under the default network security config unless a
   per-domain exception is added (see above).
-* Release signing, ProGuard/R8 configuration, playback inside the app, chapter markers and
-  episode filtering by keyword are out of scope.
+* Release APKs are signed with the **debug** key (see
+  [Downloading and installing the release APK](#downloading-and-installing-the-release-apk));
+  production/Play-store signing, ProGuard/R8 configuration, playback inside the app, chapter
+  markers and episode filtering by keyword are out of scope.

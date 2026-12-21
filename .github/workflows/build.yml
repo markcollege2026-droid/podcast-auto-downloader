@@ -17,9 +17,14 @@ permissions:
 
 jobs:
   build:
-    name: Test and build debug APK
+    name: Test, lint and build APKs
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      release_size_bytes: ${{ steps.verify-release.outputs.release_size_bytes }}
+      release_sha256: ${{ steps.verify-release.outputs.release_sha256 }}
+      release_version_name: ${{ steps.verify-release.outputs.release_version_name }}
+      release_version_code: ${{ steps.verify-release.outputs.release_version_code }}
 
     steps:
       - name: Checkout
@@ -88,10 +93,10 @@ jobs:
 
       # One Gradle invocation for both tasks so configuration is paid only once. The log is kept
       # so a red run can be diagnosed (and annotated) without re-running the build.
-      - name: Unit tests and assemble debug APK
+      - name: Unit tests, assemble debug and release APKs, lint
         run: |
           set -o pipefail
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace --console=plain 2>&1 | tee build.log
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintRelease --stacktrace --console=plain 2>&1 | tee build.log
 
       # Emits compiler errors and every failing test as annotations, which are readable from the
       # API even when the full job log is not.
@@ -156,6 +161,64 @@ jobs:
           echo "APK: $APK ($SIZE_BYTES bytes)"
           echo "SHA-256: $SHA256"
 
+      # The release variant must exist, carry the committed debug-key signature (this is a
+      # deliberate testing/distribution build, not a production signature), report the right
+      # package/version metadata, and NOT be debuggable.
+      - name: Verify release APK
+        id: verify-release
+        run: |
+          set -o pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK" || { echo "::error::Release APK was not produced at $APK"; exit 1; }
+
+          APKSIGNER=""
+          for candidate in "$ANDROID_SDK_ROOT"/build-tools/*/apksigner "$ANDROID_HOME"/build-tools/*/apksigner; do
+            [ -x "$candidate" ] && APKSIGNER="$candidate"
+          done
+          if [ -z "$APKSIGNER" ]; then
+            APKSIGNER=$(command -v apksigner || true)
+          fi
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found; cannot verify the release APK signature"
+            exit 1
+          fi
+          "$APKSIGNER" verify --print-certs "$APK" | tee apksigner-release.txt
+          grep -q "CN=Android Debug" apksigner-release.txt || {
+            echo "::error::Release APK is not signed with the committed debug key"; exit 1;
+          }
+
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
+          [ -x "$AAPT" ] || AAPT=$(command -v aapt || true)
+          if [ -z "$AAPT" ]; then
+            echo "::error::aapt not found; cannot verify package metadata"
+            exit 1
+          fi
+          BADGING=$("$AAPT" dump badging "$APK")
+          echo "$BADGING" | grep -q "name='com.example.podcastfetcher'" || {
+            echo "::error::Unexpected application id:"; echo "$BADGING" | head -5; exit 1;
+          }
+          VERSION_NAME=$(echo "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
+          VERSION_CODE=$(echo "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -1)
+          if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ]; then
+            echo "::error::Could not read versionName/versionCode from badging"; exit 1
+          fi
+
+          # The release variant must not be debuggable. aapt prints the attribute as
+          # "...android:debuggable(...)=(type 0x12)0x0" when false/absent-value; 0x1 = true.
+          if "$AAPT" dump xmltree "$APK" AndroidManifest.xml | grep -E 'android:debuggable.*\)0x1$'; then
+            echo "::error::Release APK has android:debuggable=true"; exit 1
+          fi
+
+          SIZE_BYTES=$(stat -c %s "$APK")
+          SHA256=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "release_size_bytes=$SIZE_BYTES" >> "$GITHUB_OUTPUT"
+          echo "release_sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "release_version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "release_version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Release APK: $APK ($SIZE_BYTES bytes) versionName=$VERSION_NAME versionCode=$VERSION_CODE"
+          echo "SHA-256: $SHA256"
+          echo "::notice title=Release APK verified::com.example.podcastfetcher $VERSION_NAME ($VERSION_CODE), debug-key signed, non-debuggable, $SIZE_BYTES bytes"
+
       # Builds the run summary from the JUnit XML. Python parses the XML (attributes can appear in
       # any order) and writes Markdown to stdout, which is appended to the step summary.
       - name: Write run summary
@@ -204,6 +267,36 @@ jobs:
           PY
           } >> "$GITHUB_STEP_SUMMARY"
 
+          # Emitted as a run annotation so test totals are readable from the checks API.
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          total = failures = errors = 0
+          for path in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml"):
+              root = ET.parse(path).getroot()
+              total += int(root.get("tests", 0))
+              failures += int(root.get("failures", 0))
+              errors += int(root.get("errors", 0))
+          print(f"::notice title=Unit tests::{total} tests, {failures} failures, {errors} errors")
+          PY
+
+      # Lint runs inside the Gradle step above; report its totals either way.
+      - name: Surface lint result
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          files = glob.glob("app/build/reports/lint-results-release.xml")
+          if not files:
+              print("::notice title=Lint (release)::no report produced (build failed before lint ran)")
+          else:
+              issues = list(ET.parse(files[0]).getroot().iter("issue"))
+              errors = sum(1 for i in issues if i.get("severity") == "Error")
+              warnings = sum(1 for i in issues if i.get("severity") == "Warning")
+              print(f"::notice title=Lint (release)::{errors} errors, {warnings} warnings, {len(issues)} issues total")
+          PY
+
       # Uploaded even when a test fails, so the failure is inspectable without re-running.
       - name: Upload unit test report
         if: always()
@@ -219,6 +312,14 @@ jobs:
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -346,6 +447,26 @@ jobs:
               print("::error::No instrumentation XML was produced; the emulator or the build failed before tests ran")
           PY
 
+      # Totals as a run annotation on success as well (the XML below is uploaded either way).
+      - name: Emit instrumentation totals
+        if: success()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          total = failures = errors = 0
+          files = glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True)
+          for path in files:
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              total += int(root.get("tests", 0))
+              failures += int(root.get("failures", 0))
+              errors += int(root.get("errors", 0))
+          print(f"::notice title=Instrumentation API ${{ matrix.api-level }}::{total} tests, {failures} failures, {errors} errors ({len(files)} suites)")
+          PY
+
       # Collected even when the job fails so a red run can be diagnosed without re-running it.
       - name: Upload instrumentation test report
         if: always()
@@ -366,3 +487,60 @@ jobs:
           path: '*.log'
           if-no-files-found: ignore
           retention-days: 7
+
+  # Publishes a GitHub Release for a version tag (e.g. v1.0) with the verified release APK
+  # attached. Runs only after the build/unit/lint job and BOTH emulator jobs succeed, so a
+  # release can never be published from a red run. Uses the built-in GITHUB_TOKEN only.
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, instrumentation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download release APK artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: app-release-apk
+          path: release-apk
+
+      - name: Create GitHub release with the APK asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK=release-apk/app-release.apk
+          test -f "$APK" || { echo "::error::release APK artifact missing"; exit 1; }
+
+          SIZE="${{ needs.build.outputs.release_size_bytes }}"
+          SHA="${{ needs.build.outputs.release_sha256 }}"
+          VNAME="${{ needs.build.outputs.release_version_name }}"
+          VCODE="${{ needs.build.outputs.release_version_code }}"
+          test -n "$SIZE" && test -n "$SHA" && test -n "$VNAME" && test -n "$VCODE" || {
+            echo "::error::release metadata from the build job is missing"; exit 1;
+          }
+
+          ASSET="podcast-fetcher-${GITHUB_REF_NAME}-release.apk"
+          cp "$APK" "$ASSET"
+          test "$(stat -c %s "$ASSET")" = "$SIZE" || {
+            echo "::error::artifact size does not match the verified build"; exit 1;
+          }
+
+          NOTES=release-notes.md
+          {
+            echo "Podcast Fetcher ${GITHUB_REF_NAME} — Android app for searching, subscribing to and background-checking podcasts."
+            echo ""
+            echo "- **Package:** \`com.example.podcastfetcher\` — versionName ${VNAME}, versionCode ${VCODE} (minSdk 26, targetSdk 34)."
+            echo "- **Asset:** \`podcast-fetcher-${GITHUB_REF_NAME}-release.apk\` (${SIZE} bytes), SHA-256 \`$SHA\`."
+            echo "- **Signing: Android debug key (\`CN=Android Debug\`)** — a testing/distribution APK for convenient sideloading, NOT a production/Play-store signature. It installs over earlier debug-signed builds; a future production-signed release would use a different key."
+            echo "- **Verified by CI before upload:** unit tests, lint, \`apksigner verify\` (debug-key certificate), \`aapt\` package/version metadata, non-debuggable release flag, and instrumentation on API 30 and API 34."
+            echo "- Install steps: see the README section \"Downloading and installing the release APK\"."
+          } > "$NOTES"
+
+          gh release create "$GITHUB_REF_NAME" "$ASSET" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Podcast Fetcher ${GITHUB_REF_NAME}" \
+            --notes-file "$NOTES"
+          echo "::notice title=GitHub Release published::$GITHUB_REF_NAME with $ASSET ($SIZE bytes)"

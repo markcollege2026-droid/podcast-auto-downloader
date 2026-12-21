@@ -42,7 +42,9 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            // Release builds are out of scope for this project.
+            // The release variant is built in CI and published as a testing/distribution APK,
+            // always signed with the committed debug keystore (no production key exists in this
+            // repository by design). R8 stays off, matching the debug build type.
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
         }
