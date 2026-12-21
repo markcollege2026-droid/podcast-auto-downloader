@@ -104,6 +104,7 @@ jobs:
           python3 - <<'PY'
           import glob
           import xml.etree.ElementTree as ET
+          rows = []
           for path in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
               root = ET.parse(path).getroot()
               cls = (root.get("name") or "").split(".")[-1]
@@ -112,9 +113,15 @@ jobs:
                       node = case.find(kind)
                       if node is None:
                           continue
-                      msg = (node.get("message") or "").strip().replace("\n", " ")[:400]
-                      body = (node.text or "").strip().replace("\n", " ")[:400]
-                      print(f"::error title={cls}.{case.get('name')}::{msg} {body}")
+                      msg = (node.get("message") or "").strip().replace("\n", " ").replace("\r", " ")[:300]
+                      body = (node.text or "").strip().replace("\n", " ").replace("\r", " ")[:300]
+                      rows.append((f"{cls}.{case.get('name')}", msg, body))
+          # One summary first: it survives even if individual annotations get dropped.
+          if rows:
+              names = "; ".join(name for name, _, _ in rows)
+              print(f"::error::FAILING TESTS ({len(rows)}): {names}")
+          for name, msg, body in rows[:25]:
+              print(f"::error title={name}::{msg} {body}")
           PY
 
       - name: Verify APK
