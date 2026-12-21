@@ -159,7 +159,14 @@ class EpisodeDownloaderTest {
             setBody(okio.Buffer().write(payload.copyOfRange(5, 10)))
         })
 
-        download(file = file)
+        try {
+            download(file = file)
+        } catch (e: DownloadException) {
+            throw DownloadException(
+                "${e.message} (requests served: ${server.requestCount})",
+                e.cause,
+            )
+        }
 
         assertArrayEquals("the resumed file must equal the complete payload", payload, file.readBytes())
         assertEquals(2, server.requestCount)

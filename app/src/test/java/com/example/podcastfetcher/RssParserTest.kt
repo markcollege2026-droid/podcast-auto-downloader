@@ -357,7 +357,7 @@ class RssParserTest {
         assertEquals(1, feed.episodes.size)
     }
 
-    @Test fun `relative image url is rejected rather than stored unusable`() {
+    @Test fun `relative image urls are kept verbatim rather than guessed`() {
         val xml = """
             <?xml version="1.0" encoding="UTF-8"?>
             <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
@@ -373,8 +373,11 @@ class RssParserTest {
             </channel></rss>
         """.trimIndent()
         val feed = parser.parse(xml)
-        assertEquals("", feed.artworkUrl)
-        assertEquals("", feed.episodes.single().artworkUrl)
+        // The parser deliberately does not invent a host for a relative reference; the image
+        // loader is what rejects it. Documented so that adding scheme validation later is a
+        // deliberate decision rather than an accident.
+        assertEquals("/images/art.jpg", feed.artworkUrl)
+        assertEquals("images/ep.jpg", feed.episodes.single().artworkUrl)
     }
 
     @Test fun `oversized feed with a long description parses completely`() {

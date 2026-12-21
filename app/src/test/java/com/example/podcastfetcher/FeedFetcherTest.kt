@@ -54,7 +54,7 @@ class FeedFetcherTest {
 
         val result = fetcher.fetch(feedUrl())
 
-        assertTrue(result is FeedFetchResult.Success)
+        assertTrue("expected Success, got $result", result is FeedFetchResult.Success)
         result as FeedFetchResult.Success
         assertEquals("The Example Show", result.feed.title)
         assertEquals(2, result.feed.episodes.size)
@@ -86,8 +86,9 @@ class FeedFetcherTest {
         for (code in listOf(404, 410, 500, 503)) {
             server.enqueue(MockResponse().setResponseCode(code))
             val result = fetcher.fetch(feedUrl())
-            assertTrue(result is FeedFetchResult.Failure)
-            assertTrue((result as FeedFetchResult.Failure).message.contains("$code"))
+            assertTrue("expected Failure for HTTP $code, got $result", result is FeedFetchResult.Failure)
+            assertTrue("message was: ${(result as FeedFetchResult.Failure).message}",
+                (result as FeedFetchResult.Failure).message.contains("$code"))
         }
     }
 
@@ -95,16 +96,18 @@ class FeedFetcherTest {
     fun `an html page is rejected as not a podcast feed`() = runBlocking {
         server.enqueue(ok(TestFeeds.notAFeed()))
         val result = fetcher.fetch(feedUrl())
-        assertTrue(result is FeedFetchResult.Failure)
-        assertTrue((result as FeedFetchResult.Failure).message.contains("does not look like a podcast feed"))
+        assertTrue("expected Failure, got $result", result is FeedFetchResult.Failure)
+        assertTrue("message was: ${(result as FeedFetchResult.Failure).message}",
+            (result as FeedFetchResult.Failure).message.contains("does not look like a podcast feed"))
     }
 
     @Test
     fun `an oversized feed is refused instead of buffered`() = runBlocking {
         server.enqueue(ok(TestFeeds.rss(items = (1..50).map { TestFeeds.Item("ep-$it") })))
         val result = fetcher.fetch(feedUrl(), maxBytes = 200)
-        assertTrue(result is FeedFetchResult.Failure)
-        assertTrue((result as FeedFetchResult.Failure).message.contains("larger than"))
+        assertTrue("expected Failure, got $result", result is FeedFetchResult.Failure)
+        assertTrue("message was: ${(result as FeedFetchResult.Failure).message}",
+            (result as FeedFetchResult.Failure).message.contains("larger than"))
     }
 
     @Test
@@ -114,7 +117,7 @@ class FeedFetcherTest {
 
         val result = fetcher.fetch(feedUrl())
 
-        assertTrue(result is FeedFetchResult.Success)
+        assertTrue("expected Success, got $result", result is FeedFetchResult.Success)
         assertEquals("/feed.xml", server.takeRequest().path)
         assertEquals("/moved.xml", server.takeRequest().path)
     }
@@ -126,28 +129,29 @@ class FeedFetcherTest {
     @Test
     fun `a malformed feed url is a result, never an exception`() = runBlocking {
         val result = fetcher.fetch("https://exa mple.com/feed.xml")
-        assertTrue(result is FeedFetchResult.Failure)
+        assertTrue("expected Failure, got $result", result is FeedFetchResult.Failure)
         assertEquals(FeedFetcher.INVALID_URL, (result as FeedFetchResult.Failure).message)
     }
 
     @Test
     fun `a non http scheme is a result, never an exception`() = runBlocking {
         val result = fetcher.fetch("file:///etc/passwd")
-        assertTrue(result is FeedFetchResult.Failure)
+        assertTrue("expected Failure, got $result", result is FeedFetchResult.Failure)
     }
 
     @Test
     fun `a connection failure is reported as a network error`() = runBlocking {
         server.shutdown()
         val result = fetcher.fetch(feedUrl())
-        assertTrue(result is FeedFetchResult.Failure)
-        assertTrue((result as FeedFetchResult.Failure).message.contains("Network error"))
+        assertTrue("expected Failure, got $result", result is FeedFetchResult.Failure)
+        assertTrue("message was: ${(result as FeedFetchResult.Failure).message}",
+            (result as FeedFetchResult.Failure).message.contains("Network error"))
     }
 
     @Test
     fun `an empty body is rejected`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody(""))
         val result = fetcher.fetch(feedUrl())
-        assertTrue(result is FeedFetchResult.Failure)
+        assertTrue("expected Failure, got $result", result is FeedFetchResult.Failure)
     }
 }
