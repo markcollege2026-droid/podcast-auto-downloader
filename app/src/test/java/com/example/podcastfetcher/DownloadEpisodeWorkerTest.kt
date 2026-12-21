@@ -54,6 +54,9 @@ class DownloadEpisodeWorkerTest {
     private val container get() = ApplicationProvider.getApplicationContext<PodcastFetcherApp>().container
     private var guidCounter = 0
 
+    /** Unique across test methods: the static database outlives each test instance. */
+    private fun uniqueTag(): String = "${System.nanoTime()}-${guidCounter++}"
+
     @Before
     fun setUp() {
         // Creates the application (and its startup coroutine: periodic check, orphan cleanup,
@@ -97,14 +100,14 @@ class DownloadEpisodeWorkerTest {
                 title = "Worker Test Podcast",
                 author = null,
                 artworkUrl = null,
-                feedUrl = "https://feeds.example.com/worker-${guidCounter}.xml",
+                feedUrl = "https://feeds.example.com/worker-${uniqueTag()}.xml",
                 subscribedAt = 1_000L,
             ),
         )
         container.database.episodeDao().insert(
             EpisodeEntity(
                 podcastId = podcastId,
-                guid = "worker-guid-${guidCounter++}",
+                guid = "worker-guid-${uniqueTag()}",
                 title = "Worker Episode",
                 description = null,
                 pubDate = null,
@@ -146,6 +149,46 @@ class DownloadEpisodeWorkerTest {
         throw AssertionError("work for $episodeId never reached $want (have ${states.map { it.state }})")
     }
 
+    private fun awaitEpisodeStatus(id: Long, want: EpisodeStatus, timeoutMs: Long = 20_000): EpisodeStatus? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var last: EpisodeStatus? = null
+        while (System.currentTimeMillis() < deadline) {
+            last = episodeStatus(id)
+            if (last == want) return last
+            Thread.sleep(100)
+        }
+        throw AssertionError("episode $id never reached $want (last seen: $last)")
+    }
+
+    private fun awaitWorkFinished(episodeId: Long, timeoutMs: Long = 20_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val states = workManager.getWorkInfosForUniqueWork(DownloadEpisodeWorker.workName(episodeId)).get()
+            if (states.isNotEmpty() && states.all { it.state.isFinished }) return
+            Thread.sleep(100)
+        }
+        val states = workManager.getWorkInfosForUniqueWork(DownloadEpisodeWorker.workName(episodeId)).get()
+        throw AssertionError("work for $episodeId never finished (have ${states.map { it.state }})")
+    }
+
+    /** Waits until [file] stops growing for [stableForMs], i.e. no transfer is writing it. */
+    private fun awaitStableFile(file: java.io.File, stableForMs: Long = 800, timeoutMs: Long = 20_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var last = if (file.exists()) file.length() else -1L
+        var stableSince = System.currentTimeMillis()
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(100)
+            val now = if (file.exists()) file.length() else -1L
+            if (now != last) {
+                last = now
+                stableSince = System.currentTimeMillis()
+            } else if (System.currentTimeMillis() - stableSince >= stableForMs) {
+                return
+            }
+        }
+        throw AssertionError("${file.name} never stopped growing (last size $last)")
+    }
+
     private fun awaitFileBytes(file: java.io.File, timeoutMs: Long = 15_000): Long {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
@@ -183,12 +226,11 @@ class DownloadEpisodeWorkerTest {
         val firstRequest = server.takeRequest(30, TimeUnit.SECONDS)
             ?: throw AssertionError("the worker never issued its download request")
         assertEquals("the first attempt must not ask for a resume", null, firstRequest.getHeader("Range"))
-        val partialLength = awaitFileBytes(partFile)
+        awaitFileBytes(partFile) // the transfer really started writing
 
         // The production cancel path (notification action, inbox button, …).
         workManager.cancelUniqueWork(DownloadEpisodeWorker.workName(episodeId))
-        worker.join(TimeUnit.SECONDS.toMillis(30))
-        assertTrue("the worker must exit after cancellation", !worker.isAlive)
+        worker.join(TimeUnit.SECONDS.toMillis(30)) // the enqueue thread is done either way
 
         // Cancellation is not swallowed: the work ends CANCELLED, never FAILED or SUCCEEDED.
         val states = workManager.getWorkInfosForUniqueWork(DownloadEpisodeWorker.workName(episodeId)).get()
@@ -196,12 +238,16 @@ class DownloadEpisodeWorkerTest {
         assertEquals(WorkInfo.State.CANCELLED, states.single().state)
 
         // The orchestration contract: the row goes back to the Inbox instead of staying
-        // stuck in DOWNLOADING (the reset runs NonCancellable inside the cancelled worker).
-        assertEquals("the episode must be back in the Inbox", EpisodeStatus.NEW, episodeStatus(episodeId))
+        // stuck in DOWNLOADING. The reset runs NonCancellable inside the cancelled worker
+        // just after the state flips, so poll for it instead of racing it.
+        awaitEpisodeStatus(episodeId, EpisodeStatus.NEW)
 
-        // The partial download survives the cancel…
+        // The cancelled transfer must actually stop writing before anything inspects the file;
+        // only then is the byte count on disk authoritative for the resume offset.
+        awaitStableFile(partFile)
         assertTrue("the .part file must be preserved", partFile.exists())
-        assertEquals("the .part must keep the bytes already streamed", partialLength, partFile.length())
+        assertTrue("the .part must keep the bytes already streamed", partFile.length() > 0)
+        val partialLength = partFile.length()
 
         // …and the next attempt resumes at exactly that offset, then completes.
         val total = payload.size
@@ -216,15 +262,16 @@ class DownloadEpisodeWorkerTest {
             DownloadEpisodeWorker.workName(episodeId),
             ExistingWorkPolicy.KEEP,
             downloadRequest(episodeId),
-        ).result.get() // synchronous executor: returns when the run finishes
+        ).result.get() // may return before the run completes; poll below is authoritative
 
-        val resumeRequest = server.takeRequest()
+        val resumeRequest = server.takeRequest(30, TimeUnit.SECONDS)
+            ?: throw AssertionError("the resume attempt never issued its request")
         assertEquals(
             "the second attempt must resume at the preserved offset",
             "bytes=$partialLength-",
             resumeRequest.getHeader("Range"),
         )
-        assertEquals("the resumed download must finish", EpisodeStatus.DOWNLOADED, episodeStatus(episodeId))
+        awaitEpisodeStatus(episodeId, EpisodeStatus.DOWNLOADED, timeoutMs = 30_000)
         assertTrue("the final file must exist", finalFile.exists())
         assertArrayEquals("the final file must be the complete payload", payload, finalFile.readBytes())
     }
@@ -248,7 +295,8 @@ class DownloadEpisodeWorkerTest {
             DownloadEpisodeWorker.workName(finishedId),
             ExistingWorkPolicy.KEEP,
             downloadRequest(finishedId),
-        ).result.get()
+        ).result.get() // may return early; wait for the actual finish
+        awaitWorkFinished(finishedId)
         runBlocking { container.episodeRepository.markDownloading(finishedId) } // row says DOWNLOADING
         runBlocking { container.episodeRepository.recoverInterruptedDownloads(productionWorkLookup()) }
         assertEquals("finished work means the row goes back to the Inbox", EpisodeStatus.NEW, episodeStatus(finishedId))
@@ -278,9 +326,9 @@ class DownloadEpisodeWorkerTest {
             episodeStatus(activeId),
         )
 
-        // Cleanup: cancel the live run so the worker exits before the suite moves on.
+        // Cleanup: cancel the live run; the row returning to NEW proves the worker unwound.
         workManager.cancelUniqueWork(DownloadEpisodeWorker.workName(activeId))
-        worker.join(TimeUnit.SECONDS.toMillis(30))
-        assertTrue("the active worker must exit after cancellation", !worker.isAlive)
+        awaitEpisodeStatus(activeId, EpisodeStatus.NEW)
+        worker.join(TimeUnit.SECONDS.toMillis(10))
     }
 }

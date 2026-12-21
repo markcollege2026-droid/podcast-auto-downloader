@@ -50,8 +50,28 @@ class SearchButtonJourneyTest {
         condition() // final run: throws the underlying error if the journey is really broken
     }
 
+    /** Best-effort crash dump so a failed run carries its own diagnosis in the annotation. */
+    private fun diagnostics(): String = buildString {
+        append("activity: ")
+        append(runCatching { compose.activity.lifecycle.currentState.toString() }.getOrDefault("unknown"))
+        append("\n--- crash buffer ---\n")
+        append(
+            runCatching {
+                val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-b", "crash", "-d", "-t", "200"))
+                proc.inputStream.bufferedReader().readText().takeLast(3_000)
+            }.getOrDefault("crash buffer unavailable"),
+        )
+        append("\n--- error log ---\n")
+        append(
+            runCatching {
+                val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "500", "*:E"))
+                proc.inputStream.bufferedReader().readText().takeLast(3_000)
+            }.getOrDefault("logcat unavailable"),
+        )
+    }
+
     @Test
-    fun searchPodcastsButtonOpensSearchAndAQueryReachesATerminalState() {
+    fun searchPodcastsButtonOpensSearchAndAQueryReachesATerminalState() = try {
         eventually(15_000) {
             compose.onNodeWithContentDescription("Search podcasts").performClick()
             true
@@ -78,5 +98,7 @@ class SearchButtonJourneyTest {
                 compose.onAllNodesWithText("No podcasts found").fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty()
         }
+    } catch (t: Throwable) {
+        throw AssertionError("Search Podcasts journey failed: ${t.message}\n${diagnostics()}", t)
     }
 }

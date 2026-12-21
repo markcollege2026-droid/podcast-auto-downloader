@@ -294,9 +294,18 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          # Install first so the runtime permission can be granted before any test launches
+          # MainActivity: on API 33+ the app asks for POST_NOTIFICATIONS on first open, and the
+          # system dialog covering the activity keeps the first frame (and thus the compose
+          # semantics tree) from ever appearing to the test. API 30 does not have the
+          # permission, so the grant is a no-op there (|| true).
           # tee keeps the output so the failure step below can turn compiler/test errors into
           # annotations; pipefail preserves Gradle's exit status through the pipeline.
-          script: bash -c 'set -o pipefail; ./gradlew :app:connectedDebugAndroidTest --stacktrace --console=plain 2>&1 | tee instrumentation.log'
+          script: |
+            set -o pipefail
+            ./gradlew :app:installDebug :app:installDebugAndroidTest --stacktrace --console=plain || exit 1
+            adb shell pm grant com.example.podcastfetcher android.permission.POST_NOTIFICATIONS || true
+            ./gradlew :app:connectedDebugAndroidTest --stacktrace --console=plain 2>&1 | tee instrumentation.log'
 
       - name: Surface instrumentation errors as annotations
         if: failure()
