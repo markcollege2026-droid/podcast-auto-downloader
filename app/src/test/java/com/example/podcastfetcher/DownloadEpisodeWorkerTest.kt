@@ -139,14 +139,15 @@ class DownloadEpisodeWorkerTest {
 
     private fun awaitState(episodeId: Long, want: WorkInfo.State, timeoutMs: Long = 15_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
+        var last: List<WorkInfo.State> = emptyList()
         while (System.currentTimeMillis() < deadline) {
-            val states = workManager.getWorkInfosForUniqueWork(DownloadEpisodeWorker.workName(episodeId)).get()
-            if (states.isEmpty()) throw AssertionError("no work record for episode $episodeId")
-            if (states.any { it.state == want }) return
-            Thread.sleep(50)
+            last = workManager.getWorkInfosForUniqueWork(DownloadEpisodeWorker.workName(episodeId))
+                .get()
+                .map { it.state }
+            if (last.any { it == want }) return
+            Thread.sleep(50) // the record itself may not exist yet: enqueue is asynchronous
         }
-        val states = workManager.getWorkInfosForUniqueWork(DownloadEpisodeWorker.workName(episodeId)).get()
-        throw AssertionError("work for $episodeId never reached $want (have ${states.map { it.state }})")
+        throw AssertionError("work for $episodeId never reached $want (have $last)")
     }
 
     private fun awaitEpisodeStatus(id: Long, want: EpisodeStatus, timeoutMs: Long = 20_000): EpisodeStatus? {

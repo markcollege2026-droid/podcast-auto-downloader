@@ -301,15 +301,10 @@ jobs:
           # permission, so the grant is a no-op there (|| true).
           # tee keeps the output so the failure step below can turn compiler/test errors into
           # annotations; pipefail preserves Gradle's exit status through the pipeline.
-          # The action's default shell is sh, where `set -o pipefail` is illegal (exit 2
-          # before anything runs), so the pipeline lives inside an explicit bash -c.
-          script: |
-            bash -c '
-            set -o pipefail
-            ./gradlew :app:installDebug :app:installDebugAndroidTest --stacktrace --console=plain || exit 1
-            adb shell pm grant com.example.podcastfetcher android.permission.POST_NOTIFICATIONS || true
-            ./gradlew :app:connectedDebugAndroidTest --stacktrace --console=plain 2>&1 | tee instrumentation.log
-            '
+          # The action splits this input on newlines and runs each line as its own
+          # `sh -c`, so the whole pipeline must be ONE line; sh has no `set -o pipefail`,
+          # so it lives inside an explicit bash -c.
+          script: bash -c 'set -o pipefail; ./gradlew :app:installDebug :app:installDebugAndroidTest --stacktrace --console=plain || exit 1; adb shell pm grant com.example.podcastfetcher android.permission.POST_NOTIFICATIONS || true; ./gradlew :app:connectedDebugAndroidTest --stacktrace --console=plain 2>&1 | tee instrumentation.log'
 
       - name: Surface instrumentation errors as annotations
         if: failure()
