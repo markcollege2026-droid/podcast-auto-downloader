@@ -187,12 +187,12 @@ class RssParserTest {
             </channel></rss>
         """.trimIndent()
         val feed = parser.parse(xml)
-        assertEquals(1, feed.episodes.size, "the enclosure must not consume the following elements")
+        assertEquals("the enclosure must not consume the following elements", 1, feed.episodes.size)
         val episode = feed.episodes.single()
         assertEquals("Episode", episode.title)
         assertEquals("enc-1", episode.guid)
         assertEquals("https://cdn.example.com/a.mp3", episode.audioUrl)
-        assertEquals("https://cdn.example.com/ep1.jpg", episode.imageUrl)
+        assertEquals("https://cdn.example.com/ep1.jpg", episode.artworkUrl)
         assertEquals(42 * 60L, episode.durationSec)
         assertNotNull("the publication date must survive the enclosure", episode.pubDate)
     }
@@ -280,7 +280,7 @@ class RssParserTest {
             </channel></rss>
         """.trimIndent()
         val episodes = parser.parse(xml).episodes
-        assertEquals(2, episodes.size, "an item without guid and enclosure still gets a synthetic id")
+        assertEquals("an item without guid and enclosure still gets a synthetic id", 2, episodes.size)
         assertTrue("unidentified items fall back to a synthetic guid", episodes[0].guidIsSynthetic)
         assertTrue(episodes[0].guid.startsWith("synthetic:"))
         assertEquals("ok-1", episodes[1].guid)
@@ -374,7 +374,7 @@ class RssParserTest {
         """.trimIndent()
         val feed = parser.parse(xml)
         assertEquals("", feed.artworkUrl)
-        assertEquals("", feed.episodes.single().imageUrl)
+        assertEquals("", feed.episodes.single().artworkUrl)
     }
 
     @Test fun `oversized feed with a long description parses completely`() {
@@ -412,7 +412,7 @@ class RssParserTest {
             </channel></rss>
         """.trimIndent()
         val episodes = parser.parse(xml).episodes
-        assertEquals(2, episodes.size, "parsing keeps both; the repository dedupes by unique index")
+        assertEquals("parsing keeps both; the repository dedupes by unique index", 2, episodes.size)
         assertEquals(listOf("dup", "dup"), episodes.map { it.guid })
     }
 }

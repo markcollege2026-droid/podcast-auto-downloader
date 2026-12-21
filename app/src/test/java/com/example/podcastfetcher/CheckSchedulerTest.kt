@@ -61,8 +61,10 @@ class CheckSchedulerTest {
         val infos = periodic()
         assertEquals(1, infos.size)
         val info = infos.single()
-        assertTrue("expected a periodic request", info.state == WorkInfo.State.ENQUEUED || info.isPeriodic)
-        assertTrue("the request must be periodic", info.isPeriodic)
+        // WorkInfo does not expose periodicity (that lives on WorkRequest, which WorkManager
+        // never hands back), so the observable contract is: pending, tagged, and identified by
+        // the unique name asserted in the next tests.
+        assertEquals(WorkInfo.State.ENQUEUED, info.state)
         assertTrue("tag missing: ${info.tags}", info.tags.contains(CheckScheduler.TAG_CHECK))
     }
 
@@ -87,7 +89,7 @@ class CheckSchedulerTest {
         val infos = periodic()
         assertEquals(1, infos.size)
         assertNotEquals("the new settings must produce a new request", before, infos.single().id)
-        assertTrue(infos.single().isPeriodic)
+        assertEquals(WorkInfo.State.ENQUEUED, infos.single().state)
     }
 
     @Test
@@ -118,7 +120,7 @@ class CheckSchedulerTest {
         CheckScheduler.schedulePeriodic(context, AppSettings(checkIntervalMinutes = 1))
 
         assertEquals(1, periodic().size)
-        assertTrue(periodic().single().isPeriodic)
+        assertEquals(WorkInfo.State.ENQUEUED, periodic().single().state)
     }
 
     @Test

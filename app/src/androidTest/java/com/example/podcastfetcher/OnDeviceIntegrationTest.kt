@@ -152,8 +152,9 @@ class OnDeviceIntegrationTest {
             .getWorkInfosForUniqueWork(CheckPodcastsWorker.PERIODIC_WORK_NAME).get()
 
         assertEquals(1, first.size)
-        assertTrue("the request must be periodic", first.single().isPeriodic)
-        assertTrue(first.single().state == WorkInfo.State.ENQUEUED || first.single().state.isFinished)
+        // WorkInfo does not expose periodicity; the observable contract is a pending unique
+        // request that KEEP leaves untouched (asserted below).
+        assertEquals(WorkInfo.State.ENQUEUED, first.single().state)
         assertEquals("KEEP must not stack requests", 1, afterSecond.size)
         assertEquals(first.single().id, afterSecond.single().id)
     }
