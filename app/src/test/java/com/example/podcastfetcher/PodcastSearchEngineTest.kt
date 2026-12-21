@@ -102,6 +102,25 @@ class PodcastSearchEngineTest {
         }
     }
 
+    /**
+     * The message used to claim a connection problem for every failure, which sent the user
+     * looking for a network issue that did not exist. The real reason must survive.
+     */
+    @Test
+    fun `a failure message keeps the real reason instead of blaming the connection`() = runTest {
+        val apple = FakeSource("Apple", failure = SearchException("Search failed (HTTP 403)"))
+        val fyyd = FakeSource("fyyd", failure = IllegalStateException("boom"))
+
+        try {
+            PodcastSearchEngine(listOf(apple, fyyd)).search("anything")
+            fail("Expected SearchException")
+        } catch (e: SearchException) {
+            val message = e.message!!
+            assertTrue(message, message.contains("HTTP 403"))
+            assertTrue(message, message.contains("boom"))
+        }
+    }
+
     @Test
     fun `a query is trimmed and collapsed before any source sees it`() = runTest {
         val apple = FakeSource("Apple")

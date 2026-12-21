@@ -1,6 +1,8 @@
 package com.example.podcastfetcher.data.api
 
 import com.example.podcastfetcher.data.model.PodcastSearchResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -42,39 +44,40 @@ class ITunesApi(
     private val baseUrl: String = BASE_URL,
     private val json: Json = DEFAULT_JSON,
 ) {
-    suspend fun search(term: String, limit: Int = 25): List<PodcastSearchResult> {
-        val query = term.trim()
-        if (query.isEmpty()) return emptyList()
-        val url = baseUrl.toHttpUrlOrNull()?.newBuilder()
-            ?.addQueryParameter("media", "podcast")
-            ?.addQueryParameter("entity", "podcast")
-            ?.addQueryParameter("limit", limit.toString())
-            ?.addQueryParameter("term", query)
-            ?.build()
-            ?: throw SearchException("Invalid search URL")
+    suspend fun search(term: String, limit: Int = 25): List<PodcastSearchResult> =
+        withContext(Dispatchers.IO) {
+            val query = term.trim()
+            if (query.isEmpty()) return@withContext emptyList()
+            val url = baseUrl.toHttpUrlOrNull()?.newBuilder()
+                ?.addQueryParameter("media", "podcast")
+                ?.addQueryParameter("entity", "podcast")
+                ?.addQueryParameter("limit", limit.toString())
+                ?.addQueryParameter("term", query)
+                ?.build()
+                ?: throw SearchException("Invalid search URL")
 
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("User-Agent", USER_AGENT)
-            .get()
-            .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .header("User-Agent", USER_AGENT)
+                .get()
+                .build()
 
-        val body = try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw SearchException("Search failed (HTTP ${response.code})")
+            val body = try {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw SearchException("Search failed (HTTP ${response.code})")
+                    }
+                    response.body?.string() ?: throw SearchException("Empty response from the search API")
                 }
-                response.body?.string() ?: throw SearchException("Empty response from the search API")
+            } catch (e: SearchException) {
+                throw e
+            } catch (e: IOException) {
+                throw SearchException("Could not reach iTunes. Check your connection.", e)
             }
-        } catch (e: SearchException) {
-            throw e
-        } catch (e: IOException) {
-            throw SearchException("Could not reach iTunes. Check your connection.", e)
-        }
 
-        return parseSearchResponse(body)
-    }
+            parseSearchResponse(body)
+        }
 
     companion object {
         const val BASE_URL = "https://itunes.apple.com/search"

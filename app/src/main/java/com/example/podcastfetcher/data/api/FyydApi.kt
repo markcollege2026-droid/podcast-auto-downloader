@@ -1,6 +1,8 @@
 package com.example.podcastfetcher.data.api
 
 import com.example.podcastfetcher.data.model.PodcastSearchResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -44,37 +46,38 @@ class FyydApi(
     private val baseUrl: String = BASE_URL,
     private val json: Json = DEFAULT_JSON,
 ) {
-    suspend fun search(term: String, limit: Int = DEFAULT_COUNT): List<PodcastSearchResult> {
-        val query = term.trim()
-        if (query.isEmpty()) return emptyList()
-        val url = baseUrl.toHttpUrlOrNull()?.newBuilder()
-            ?.addQueryParameter("term", query)
-            ?.addQueryParameter("count", limit.coerceIn(1, MAX_COUNT).toString())
-            ?.build()
-            ?: throw SearchException("Invalid fyyd search URL")
+    suspend fun search(term: String, limit: Int = DEFAULT_COUNT): List<PodcastSearchResult> =
+        withContext(Dispatchers.IO) {
+            val query = term.trim()
+            if (query.isEmpty()) return@withContext emptyList()
+            val url = baseUrl.toHttpUrlOrNull()?.newBuilder()
+                ?.addQueryParameter("term", query)
+                ?.addQueryParameter("count", limit.coerceIn(1, MAX_COUNT).toString())
+                ?.build()
+                ?: throw SearchException("Invalid fyyd search URL")
 
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("User-Agent", USER_AGENT)
-            .get()
-            .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .header("User-Agent", USER_AGENT)
+                .get()
+                .build()
 
-        val body = try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw SearchException("fyyd search failed (HTTP ${response.code})")
+            val body = try {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw SearchException("fyyd search failed (HTTP ${response.code})")
+                    }
+                    response.body?.string() ?: throw SearchException("Empty response from fyyd")
                 }
-                response.body?.string() ?: throw SearchException("Empty response from fyyd")
+            } catch (e: SearchException) {
+                throw e
+            } catch (e: IOException) {
+                throw SearchException("Could not reach fyyd. Check your connection.", e)
             }
-        } catch (e: SearchException) {
-            throw e
-        } catch (e: IOException) {
-            throw SearchException("Could not reach fyyd. Check your connection.", e)
-        }
 
-        return parseSearchResponse(body)
-    }
+            parseSearchResponse(body)
+        }
 
     companion object {
         const val BASE_URL = "https://api.fyyd.de/0.2/search/podcast"

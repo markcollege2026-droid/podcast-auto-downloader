@@ -68,7 +68,7 @@ class PodcastSearchEngine(private val sources: List<PodcastSearchSource>) {
         }
 
         if (merged.isEmpty() && failures.isNotEmpty()) {
-            throw SearchException(failureMessage(answered, failures))
+            throw SearchException(failureMessage(answered, attempts.filter { it.error != null }))
         }
         return Outcome(merged.values.toList(), failures, answered)
     }
@@ -88,12 +88,25 @@ class PodcastSearchEngine(private val sources: List<PodcastSearchSource>) {
             Attempt(source.name, emptyList(), e)
         }
 
-    private fun failureMessage(answered: List<String>, failures: List<String>): String =
-        if (answered.isEmpty()) {
-            "Could not reach ${spoken(failures)}. Check your connection and try again."
+    /**
+     * Names the directories that failed **and** why. A connection problem is only one of the
+     * possible reasons — an HTTP error, a blocked cleartext request or a caller-side mistake used
+     * to be reported as "check your connection", which is misleading.
+     */
+    private fun failureMessage(answered: List<String>, failed: List<Attempt>): String {
+        val details = failed.joinToString("; ") { "${it.name}: ${reason(it.error)}" }
+        val names = spoken(failed.map { it.name })
+        return if (answered.isEmpty()) {
+            "Could not search $names. $details"
         } else {
-            "No results, and ${spoken(failures)} could not be reached."
+            "No results from ${spoken(answered)}; $details"
         }
+    }
+
+    private fun reason(error: Exception?): String {
+        val message = error?.message?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }
+        return message ?: error?.javaClass?.simpleName ?: "unknown error"
+    }
 
     private fun spoken(names: List<String>): String = when (names.size) {
         0 -> "the podcast directories"

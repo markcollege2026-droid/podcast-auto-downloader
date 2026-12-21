@@ -356,7 +356,7 @@ Design points:
 
 ## Tests
 
-Run with `./gradlew testDebugUnitTest` (73 tests, all passing). Fixtures live in
+Run with `./gradlew testDebugUnitTest` (79 tests, all passing). Fixtures live in
 `app/src/test/resources/fixtures/`.
 
 | Test class | Covers |
@@ -364,6 +364,7 @@ Run with `./gradlew testDebugUnitTest` (73 tests, all passing). Fixtures live in
 | `RssParserTest` | normal RSS fixture (channel + items, durations, dates, artwork), missing `<guid>` (stable synthetic GUID), missing `<enclosure>`, malformed XML (keeps what parsed), non-feed HTML, empty/garbage input, Atom feeds, duration formats, date formats |
 | `ITunesApiParsingTest` | iTunes JSON fixture: results without `feedUrl`, with a non-http URL and without a name are dropped; artwork fallback; unknown fields; malformed JSON raises a `SearchException` |
 | `FyydApiParsingTest` | fyyd JSON fixture: rows without `xmlURL`, with `ftp://` or without a title are dropped; small→thumb artwork fallback; duplicate feeds collapsed; malformed JSON raises a `SearchException` |
+| `SearchNetworkingTest` | MockWebServer: both directory clients perform their request **off the caller's thread** (the main-thread regression), the documented query shape for each directory, and an HTTP error surfacing as a `SearchException` instead of a crash |
 | `PodcastSearchEngineTest` | Apple-first merge with fyyd recall; a query Apple misses is still answered; duplicate feeds collapse across sources; one failed directory does not fail the search; every-failure message names both directories; query trimming/collapsing; blank queries never hit the network; sources queried in parallel |
 | `BaselineLogicTest` | baseline marks everything `IGNORED_OLD`; later episodes become `NEW`; known GUIDs never become new again; unknown-but-old GUIDs are ignored; boundary at `subscribedAt`; duplicate/blank GUIDs; repeated checks |
 | `ShareStateMachineTest` | chooser target → `SHARE_PENDING`; Yes → `SHARED_AND_DELETED` + delete; No → `DOWNLOADED` + keep; Ask later → unchanged; both full flows; auto-delete timing (2 minutes **and** app resumed) |
@@ -420,6 +421,10 @@ entry for that exact host — nothing else is affected.
 * **Notification artwork** is fetched with a small `URL`/`BitmapFactory` helper instead of Coil,
   because workers need a `Bitmap` (not an image pipeline result) off the main thread; failures are
   cached as `null` so a broken artwork URL is only tried once per process.
+* **Directory requests never run on the main thread**: `ITunesApi` and `FyydApi` wrap their whole
+  call in `withContext(Dispatchers.IO)`. The search screen launches from `viewModelScope` (Main), so
+  a blocking `execute()` there makes Android throw `NetworkOnMainThreadException` — which is why
+  every query used to fail with a connection message regardless of the actual connection.
 * **Search results are filtered, not scored**: directory order is kept as-is (Apple first, then
   fyyd) and only unusable entries are removed. Cross-directory duplicates collapse to the first
   occurrence.
