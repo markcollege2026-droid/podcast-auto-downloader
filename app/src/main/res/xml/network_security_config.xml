@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cleartext traffic is blocked by default. See README "Network security" for why. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <!-- The iTunes Search API is HTTPS-only; no per-domain cleartext exception is needed.
+         If you ever need to allow an http:// feed, add a <domain-config cleartextTrafficPermitted="true">
+         entry for that exact host here (manual RSS entry accepts http/https). -->
+</network-security-config>

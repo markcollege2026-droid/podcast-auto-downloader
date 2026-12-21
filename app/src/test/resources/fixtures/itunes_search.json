@@ -1,0 +1,44 @@
+{
+  "resultCount": 4,
+  "results": [
+    {
+      "wrapperType": "track",
+      "kind": "podcast",
+      "collectionId": 1234567890,
+      "collectionName": "The Example Show",
+      "artistName": "Jane Doe",
+      "feedUrl": "https://feeds.example.com/example-show",
+      "artworkUrl100": "https://example.com/art/100x100bb.jpg",
+      "artworkUrl600": "https://example.com/art/600x600bb.jpg",
+      "trackCount": 120,
+      "primaryGenreName": "Society & Culture"
+    },
+    {
+      "collectionId": 2222222222,
+      "collectionName": "No Feed Podcast",
+      "artistName": "Ghost Network",
+      "artworkUrl100": "https://example.com/art/ghost100.jpg",
+      "artworkUrl600": "https://example.com/art/ghost600.jpg"
+    },
+    {
+      "collectionId": 3333333333,
+      "collectionName": "Only Small Artwork",
+      "artistName": "Tiny Art",
+      "feedUrl": "https://feeds.example.com/tiny",
+      "artworkUrl100": "https://example.com/art/tiny100.jpg",
+      "artworkUrl600": null
+    },
+    {
+      "collectionId": 4444444444,
+      "collectionName": "Bad Feed Scheme",
+      "artistName": "Odd Publisher",
+      "feedUrl": "ftp://feeds.example.com/bad",
+      "artworkUrl100": "https://example.com/art/bad100.jpg"
+    },
+    {
+      "collectionId": 5555555555,
+      "artistName": "Nameless Publisher",
+      "feedUrl": "https://feeds.example.com/nameless"
+    }
+  ]
+}

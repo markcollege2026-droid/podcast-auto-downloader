@@ -1,0 +1,189 @@
+name: Android CI
+
+on:
+  push:
+    branches: ['**']
+    # Pushing a tag (e.g. `git tag v1.0 && git push --tags`) also builds an APK.
+    tags: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Installs the SDK command line tools, accepts the SDK licences (the action does this by
+      # default), puts `sdkmanager` on PATH, and installs platform-tools.
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android SDK platforms and build-tools
+        run: |
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+
+      # AGP locates the SDK through ANDROID_HOME or ANDROID_SDK_ROOT; the runner image presets
+      # ANDROID_HOME, but export both so the build works on any image or fork.
+      - name: Export Android SDK environment
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          # Pinned to the wrapper version in gradle/wrapper/gradle-wrapper.properties.
+          gradle-version: '8.9'
+          # `basic` is the open-source actions/cache-backed provider; the v6 default (`enhanced`)
+          # is a proprietary preview for private repositories.
+          cache-provider: basic
+          cache-read-only: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+      # The wrapper is committed (gradlew, gradlew.bat, gradle/wrapper/*). Only if the jar is
+      # missing (e.g. a checkout that stripped binaries) do we regenerate it at the pinned version.
+      - name: Ensure Gradle wrapper is present
+        run: |
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ] || [ ! -f gradlew ]; then
+            echo "Wrapper jar missing, regenerating with Gradle 8.9"
+            gradle wrapper --gradle-version 8.9 --distribution-type bin
+          fi
+          chmod +x gradlew
+
+      # The debug keystore is committed at app/debug.keystore so every build is signed with the
+      # same key. Regenerate it only if it is somehow absent, so the APK can still be built.
+      - name: Ensure debug keystore is present
+        run: |
+          if [ ! -f app/debug.keystore ]; then
+            echo "app/debug.keystore missing, generating a fresh one"
+            keytool -genkeypair -v \
+              -keystore app/debug.keystore \
+              -storetype PKCS12 \
+              -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      # One Gradle invocation for both tasks so configuration is paid only once.
+      - name: Unit tests and assemble debug APK
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace --console=plain
+
+      - name: Verify APK
+        id: verify
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$APK" || { echo "::error::APK was not produced at $APK"; exit 1; }
+
+          # Prefer an apksigner from build-tools; fall back to one on PATH (e.g. a preinstalled
+          # SDK image that does not export ANDROID_SDK_ROOT).
+          APKSIGNER=""
+          for candidate in "$ANDROID_SDK_ROOT"/build-tools/*/apksigner "$ANDROID_HOME"/build-tools/*/apksigner; do
+            [ -x "$candidate" ] && APKSIGNER="$candidate"
+          done
+          if [ -z "$APKSIGNER" ]; then
+            APKSIGNER=$(command -v apksigner || true)
+          fi
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found; cannot verify the APK signature"
+            exit 1
+          fi
+          echo "Using $APKSIGNER"
+          "$APKSIGNER" verify --print-certs "$APK" | tee apksigner.txt
+          grep -q "CN=Android Debug" apksigner.txt || {
+            echo "::error::APK is not signed with the committed debug key"; exit 1;
+          }
+
+          SIZE_BYTES=$(stat -c %s "$APK")
+          SHA256=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "size_bytes=$SIZE_BYTES" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "APK: $APK ($SIZE_BYTES bytes)"
+          echo "SHA-256: $SHA256"
+
+      # Builds the run summary from the JUnit XML. Python parses the XML (attributes can appear in
+      # any order) and writes Markdown to stdout, which is appended to the step summary.
+      - name: Write run summary
+        if: always()
+        run: |
+          {
+            echo "## Build"
+            echo ""
+            echo "- Commit: ${{ github.sha }}"
+            if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
+              echo "- APK: app-debug.apk (${{ steps.verify.outputs.size_bytes }} bytes)"
+              echo "- APK SHA-256: ${{ steps.verify.outputs.sha256 }}"
+            else
+              echo "- APK was not produced"
+            fi
+            echo ""
+            python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          print("## Unit tests")
+          print()
+          files = sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml"))
+          if not files:
+              print("No test results were produced.")
+          else:
+              total = failures = errors = 0
+              rows = []
+              for path in files:
+                  root = ET.parse(path).getroot()
+                  tests = int(root.get("tests", 0))
+                  fails = int(root.get("failures", 0))
+                  errs = int(root.get("errors", 0))
+                  total += tests
+                  failures += fails
+                  errors += errs
+                  name = (root.get("name") or os.path.basename(path)).split(".")[-1]
+                  rows.append(f"| {name} | {tests} | {fails} | {errs} |")
+              print(f"**{total} tests, {failures} failures, {errors} errors**")
+              print()
+              print("| Test class | Tests | Failures | Errors |")
+              print("|---|---|---|---|")
+              for row in rows:
+                  print(row)
+          PY
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Uploaded even when a test fails, so the failure is inspectable without re-running.
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,20 @@
+*.iml
+.gradle/
+.kotlin/
+.android/
+/local.properties
+/.idea/
+.DS_Store
+build/
+/captures
+.externalNativeBuild
+.cxx
+# Committed debug keystore (app/debug.keystore); ignore other keystores.
+*.jks
+!app/debug.keystore
+
+# Scratch output from the CI verify step when run locally
+apksigner.txt
+
+# Local handoff bundle for the GitHub build agent (see handoff/HANDOFF.md)
+/handoff/

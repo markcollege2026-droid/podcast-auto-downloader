@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- App-specific external storage: getExternalFilesDir(null)/podcasts -->
+    <external-files-path
+        name="episodes"
+        path="podcasts/" />
+    <files-path
+        name="internal_episodes"
+        path="podcasts/" />
+    <cache-path
+        name="shared_cache"
+        path="." />
+</paths>
