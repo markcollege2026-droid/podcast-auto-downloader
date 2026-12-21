@@ -296,11 +296,41 @@ jobs:
         if: failure()
         run: |
           if [ -f instrumentation.log ]; then
-            grep -E "^e: |error:|FAILURE:|What went wrong|Tests on failed" -A 3 instrumentation.log \
+            grep -E "^e: |error:|FAILURE:|What went wrong|FAILED" -A 3 instrumentation.log \
               | head -80 | sed 's/^/::error::/' || true
           else
             echo "::error::No instrumentation log was produced (the emulator step failed before Gradle ran)"
           fi
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          rows = []
+          for pattern in (
+              "app/build/outputs/androidTest-results/connected/TEST-*.xml",
+              "app/build/outputs/androidTest-results/connected/**/*.xml",
+          ):
+              for path in sorted(glob.glob(pattern, recursive=True)):
+                  try:
+                      root = ET.parse(path).getroot()
+                  except Exception:
+                      continue
+                  cls = (root.get("name") or "").split(".")[-1]
+                  for case in root.iter("testcase"):
+                      for kind in ("failure", "error"):
+                          node = case.find(kind)
+                          if node is None:
+                              continue
+                          msg = (node.get("message") or "").strip().replace("\n", " ").replace("\r", " ")[:300]
+                          body = (node.text or "").strip().replace("\n", " ").replace("\r", " ")[:300]
+                          rows.append((f"{cls}.{case.get('name')}", msg, body))
+          if rows:
+              names = "; ".join(name for name, _, _ in rows)
+              print(f"::error::FAILING INSTRUMENTATION TESTS ({len(rows)}): {names}")
+          for name, msg, body in rows[:25]:
+              print(f"::error title={name}::{msg} {body}")
+          if not rows and not glob.glob("app/build/outputs/androidTest-results/**", recursive=True):
+              print("::error::No instrumentation XML was produced; the emulator or the build failed before tests ran")
+          PY
 
       # Collected even when the job fails so a red run can be diagnosed without re-running it.
       - name: Upload instrumentation test report
